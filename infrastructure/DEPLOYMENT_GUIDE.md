@@ -27,7 +27,28 @@ npm start
 
 *(Alternatively, you can also run `database/schema/supabase_full_setup.sql` inside the Supabase SQL Editor, then run `npm run db:seed` in `backend/` to create the initial hashed Admin user.)*
 
-## 3. Flutter Android APK Build
+## 3. Hosting the Backend Live on Render (HTTPS)
+
+1. Go to **Render Dashboard** → **New +** → **Blueprint** (or **Web Service**).
+2. Connect your GitHub repository: `vaniabhishek/avmdriverapp` (`main` branch).
+   - If using **Blueprint**, Render reads [render.yaml](file:///d:/02%20Project%20-%20VIBE%20CODING/Anshul%20Drive%20App/render.yaml) automatically.
+   - If using **Web Service** manually:
+     - **Root Directory:** `backend`
+     - **Build Command:** `npm ci && npm run build`
+     - **Start Command:** `npm start`
+     - **Health Check Path:** `/api/v1/health`
+3. Add these **Environment Variables** in Render:
+   - `NODE_ENV` = `production`
+   - `DATABASE_URL` = your Supabase Postgres URI (`aws-0-ap-northeast-1.pooler.supabase.com:6543`)
+   - `DATABASE_SSL` = `true`
+   - `STORAGE_PROVIDER` = `supabase`
+   - `SUPABASE_URL` = `https://xafbwrrevqbgfgdyxayj.supabase.co`
+   - `SUPABASE_SERVICE_ROLE_KEY` = your **`sb_secret_...` / `service_role`** key (NOT `sb_publishable_...`!)
+   - `SUPABASE_STORAGE_BUCKET` = `anshul-drive-private`
+   - `JWT_SECRET` = strong 32+ char random string
+4. After deploy succeeds, open `https://<your-render-service>.onrender.com/api/v1/health` and confirm `"status": "ok"`.
+
+## 4. Flutter Android APK Build
 
 ```bash
 cd mobile
