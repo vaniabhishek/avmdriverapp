@@ -1,0 +1,128 @@
+class VehicleModel {
+  final String id;
+  final String vehicleCode;
+  final String vehicleName;
+  final String? vehicleNumber;
+  final String vehicleCategory;
+  final String fuelType;
+  final bool hasPhoto;
+  final String? assignedDriverId;
+  final String? assignedDriverName;
+  final String status;
+  final int displayOrder;
+  final int? latestOdometerKm;
+
+  const VehicleModel({
+    required this.id,
+    required this.vehicleCode,
+    required this.vehicleName,
+    this.vehicleNumber,
+    required this.vehicleCategory,
+    required this.fuelType,
+    required this.hasPhoto,
+    this.assignedDriverId,
+    this.assignedDriverName,
+    required this.status,
+    required this.displayOrder,
+    this.latestOdometerKm,
+  });
+
+  factory VehicleModel.fromJson(Map<String, dynamic> json) {
+    return VehicleModel(
+      id: json['id'] as String,
+      vehicleCode: json['vehicle_code'] as String? ?? '',
+      vehicleName: json['vehicle_name'] as String,
+      vehicleNumber: json['vehicle_number'] as String?,
+      vehicleCategory: json['vehicle_category'] as String,
+      fuelType: json['fuel_type'] as String? ?? 'DIESEL',
+      hasPhoto: json['has_photo'] as bool? ?? false,
+      assignedDriverId: json['assigned_driver_id'] as String?,
+      assignedDriverName: json['assigned_driver_name'] as String?,
+      status: json['status'] as String? ?? 'ACTIVE',
+      displayOrder: (json['display_order'] as num?)?.toInt() ?? 100,
+      latestOdometerKm: (json['latest_odometer_km'] as num?)?.toInt(),
+    );
+  }
+
+  Map<String, dynamic> toJson() => {
+        'id': id,
+        'vehicle_code': vehicleCode,
+        'vehicle_name': vehicleName,
+        'vehicle_number': vehicleNumber,
+        'vehicle_category': vehicleCategory,
+        'fuel_type': fuelType,
+        'has_photo': hasPhoto,
+        'assigned_driver_id': assignedDriverId,
+        'assigned_driver_name': assignedDriverName,
+        'status': status,
+        'display_order': displayOrder,
+        'latest_odometer_km': latestOdometerKm,
+      };
+}
+
+class DriverModel {
+  final String id;
+  final String driverCode;
+  final String fullName;
+  final String? mobileNumber;
+  final String status;
+  final String? assignedVehicleId;
+  final String? assignedVehicleName;
+
+  const DriverModel({
+    required this.id,
+    required this.driverCode,
+    required this.fullName,
+    this.mobileNumber,
+    required this.status,
+    this.assignedVehicleId,
+    this.assignedVehicleName,
+  });
+
+  factory DriverModel.fromJson(Map<String, dynamic> json) {
+    return DriverModel(
+      id: json['id'] as String,
+      driverCode: json['driver_code'] as String? ?? '',
+      fullName: json['full_name'] as String,
+      mobileNumber: json['mobile_number'] as String?,
+      status: json['status'] as String? ?? 'ACTIVE',
+      assignedVehicleId: json['assigned_vehicle_id'] as String?,
+      assignedVehicleName: json['assigned_vehicle_name'] as String?,
+    );
+  }
+
+  Map<String, dynamic> toJson() => {
+        'id': id,
+        'driver_code': driverCode,
+        'full_name': fullName,
+        'mobile_number': mobileNumber,
+        'status': status,
+        'assigned_vehicle_id': assignedVehicleId,
+        'assigned_vehicle_name': assignedVehicleName,
+      };
+}
+
+class DriverRules {
+  final bool allowDriverOverrideOnFuelEntry;
+  final bool allowManualFuelDateEdit;
+  final bool allowDriverViewVehicleHistory;
+  final bool strictBlockLowerOdometer;
+
+  const DriverRules({
+    this.allowDriverOverrideOnFuelEntry = true,
+    this.allowManualFuelDateEdit = false,
+    this.allowDriverViewVehicleHistory = true,
+    this.strictBlockLowerOdometer = true,
+  });
+
+  factory DriverRules.fromJson(Map<String, dynamic> json) {
+    return DriverRules(
+      allowDriverOverrideOnFuelEntry:
+          json['allowDriverOverrideOnFuelEntry'] as bool? ?? true,
+      allowManualFuelDateEdit: json['allowManualFuelDateEdit'] as bool? ?? false,
+      allowDriverViewVehicleHistory:
+          json['allowDriverViewVehicleHistory'] as bool? ?? true,
+      strictBlockLowerOdometer: json['strictBlockLowerOdometer'] as bool? ?? true,
+    );
+  }
+}

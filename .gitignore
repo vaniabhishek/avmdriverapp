@@ -1,0 +1,35 @@
+# Environment & Secrets (NEVER commit)
+.env
+.env.*
+!.env.example
+*.jks
+*.keystore
+key.properties
+
+# Node.js / Backend
+backend/node_modules/
+backend/dist/
+backend/uploads-dev/
+*.log
+npm-debug.log*
+
+# Flutter / Dart / Android
+mobile/.dart_tool/
+mobile/.packages
+mobile/build/
+mobile/.flutter-plugins
+mobile/.flutter-plugins-dependencies
+mobile/android/.gradle/
+mobile/android/local.properties
+mobile/android/app/debug/
+mobile/android/app/profile/
+mobile/android/app/release/
+*.apk
+*.aab
+
+# IDE & OS
+.idea/
+.vscode/
+*.iml
+.DS_Store
+Thumbs.db

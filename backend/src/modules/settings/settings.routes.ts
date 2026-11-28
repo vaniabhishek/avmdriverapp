@@ -1,0 +1,146 @@
+import { Router } from 'express';
+import { z } from 'zod';
+import type { DbClient } from '../../db/pool.js';
+import { createRequireAdminAuth, type AuthenticatedRequest } from '../../middleware/auth.middleware.js';
+import { validateBody } from '../../middleware/validate.middleware.js';
+import { AppError } from '../../shared/types/api.js';
+import { writeAuditLog } from '../audit-logs/audit.service.js';
+
+export interface AnomalyThresholds {
+  maxLitresPerEntry: number;
+  maxAmountInrPerEntry: number;
+  maxOdometerJumpKm: number;
+  duplicateWindowMinutes: number;
+  maxEntriesPerDayPerVehicle: number;
+  minCostPerKmInr: number;
+  maxCostPerKmInr: number;
+}
+
+export interface AppSettingsSnapshot {
+  allowDriverOverrideOnFuelEntry: boolean;
+  allowManualFuelDateEdit: boolean;
+  allowDriverViewVehicleHistory: boolean;
+  strictBlockLowerOdometer: boolean;
+  anomalyThresholds: AnomalyThresholds;
+}
+
+export const DEFAULT_ANOMALY_THRESHOLDS: AnomalyThresholds = {
+  maxLitresPerEntry: 120,
+  maxAmountInrPerEntry: 15000,
+  maxOdometerJumpKm: 1200,
+  duplicateWindowMinutes: 60,
+  maxEntriesPerDayPerVehicle: 3,
+  minCostPerKmInr: 5,
+  maxCostPerKmInr: 60,
+};
+
+export async function loadAppSettings(db: DbClient): Promise<AppSettingsSnapshot> {
+  const result = await db.query<{ setting_key: string; setting_value: unknown }>(
+    'SELECT setting_key, setting_value FROM application_settings'
+  );
+  const map = new Map(result.rows.map((r) => [r.setting_key, r.setting_value]));
+  const rawThresholds = (map.get('anomaly_thresholds') ?? {}) as Partial<AnomalyThresholds>;
+
+  return {
+    allowDriverOverrideOnFuelEntry: Boolean(map.get('allow_driver_override_on_fuel_entry') ?? true),
+    allowManualFuelDateEdit: Boolean(map.get('allow_manual_fuel_date_edit') ?? false),
+    allowDriverViewVehicleHistory: Boolean(map.get('allow_driver_view_vehicle_history') ?? true),
+    strictBlockLowerOdometer: Boolean(map.get('strict_block_lower_odometer') ?? true),
+    anomalyThresholds: { ...DEFAULT_ANOMALY_THRESHOLDS, ...rawThresholds },
+  };
+}
+
+const patchSettingsSchema = z.object({
+  allow_driver_override_on_fuel_entry: z.boolean().optional(),
+  allow_manual_fuel_date_edit: z.boolean().optional(),
+  allow_driver_view_vehicle_history: z.boolean().optional(),
+  strict_block_lower_odometer: z.boolean().optional(),
+  anomaly_thresholds: z
+    .object({
+      maxLitresPerEntry: z.number().positive(),
+      maxAmountInrPerEntry: z.number().positive(),
+      maxOdometerJumpKm: z.number().positive(),
+      duplicateWindowMinutes: z.number().int().positive(),
+      maxEntriesPerDayPerVehicle: z.number().int().positive(),
+      minCostPerKmInr: z.number().nonnegative(),
+      maxCostPerKmInr: z.number().positive(),
+    })
+    .partial()
+    .optional(),
+});
+
+export function createSettingsRouter(db: DbClient): Router {
+  const router = Router();
+  const requireAdmin = createRequireAdminAuth(db);
+
+  router.get('/', requireAdmin, async (_req, res, next) => {
+    try {
+      const result = await db.query<{
+        setting_key: string;
+        setting_value: unknown;
+        description: string | null;
+        updated_at: string;
+      }>('SELECT setting_key, setting_value, description, updated_at FROM application_settings ORDER BY setting_key');
+
+      res.json({ success: true, data: result.rows });
+    } catch (err) {
+      next(err);
+    }
+  });
+
+  router.patch('/', requireAdmin, validateBody(patchSettingsSchema), async (req: AuthenticatedRequest, res, next) => {
+    try {
+      const updates = req.body as z.infer<typeof patchSettingsSchema>;
+      const entries = Object.entries(updates).filter(([, v]) => v !== undefined);
+      if (entries.length === 0) {
+        throw new AppError(400, 'EMPTY_UPDATE', 'Provide at least one setting to update.');
+      }
+
+      const previousMap: Record<string, unknown> = {};
+      const newMap: Record<string, unknown> = {};
+
+      for (const [key, value] of entries) {
+        const existing = await db.query<{ setting_value: unknown }>(
+          'SELECT setting_value FROM application_settings WHERE setting_key = $1',
+          [key]
+        );
+        const prevVal = existing.rows[0]?.setting_value ?? null;
+        previousMap[key] = prevVal;
+
+        const mergedValue =
+          key === 'anomaly_thresholds' && typeof prevVal === 'object' && prevVal !== null
+            ? { ...(prevVal as Record<string, unknown>), ...(value as Record<string, unknown>) }
+            : value;
+        newMap[key] = mergedValue;
+
+        await db.query(
+          `INSERT INTO application_settings (setting_key, setting_value, updated_by, updated_at)
+           VALUES ($1, $2::jsonb, $3, NOW())
+           ON CONFLICT (setting_key)
+           DO UPDATE SET setting_value = EXCLUDED.setting_value, updated_by = EXCLUDED.updated_by, updated_at = NOW()`,
+          [key, JSON.stringify(mergedValue), req.admin!.sub]
+        );
+      }
+
+      await writeAuditLog(db, {
+        actorType: 'ADMIN',
+        actorId: req.admin!.sub,
+        actorLabel: req.admin!.username,
+        action: 'SETTINGS_UPDATED',
+        entityType: 'setting',
+        entityId: Object.keys(newMap).join(','),
+        previousValues: previousMap,
+        newValues: newMap,
+        ipAddress: req.ip ?? null,
+        userAgent: req.get('user-agent') ?? null,
+      });
+
+      const snapshot = await loadAppSettings(db);
+      res.json({ success: true, message: 'Settings updated.', data: snapshot });
+    } catch (err) {
+      next(err);
+    }
+  });
+
+  return router;
+}
