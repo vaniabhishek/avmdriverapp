@@ -37,6 +37,11 @@
 | [UI/UX Guidelines](file:///d:/02%20Project%20-%20VIBE%20CODING/Anshul%20Drive%20App/documentation/UI_UX_GUIDELINES.md) | Official color tokens, branding rules, and 18-screen Driver/Admin plan |
 | [Development Roadmap](file:///d:/02%20Project%20-%20VIBE%20CODING/Anshul%20Drive%20App/documentation/DEVELOPMENT_ROADMAP.md) | Phase 0–7 breakdown and master execution checklist |
 | [Test Plan](file:///d:/02%20Project%20-%20VIBE%20CODING/Anshul%20Drive%20App/documentation/TEST_PLAN.md) | Driver Mode, Admin Mode, Offline/Sync, and Security verification matrices |
+| [Installation Guide](file:///d:/02%20Project%20-%20VIBE%20CODING/Anshul%20Drive%20App/documentation/guides/INSTALLATION_GUIDE.md) | Phone APK install & local Wi-Fi testing setup |
+| [Driver Guide](file:///d:/02%20Project%20-%20VIBE%20CODING/Anshul%20Drive%20App/documentation/guides/DRIVER_GUIDE.md) | 30–60s fuel entry & offline sync instructions |
+| [Admin Guide](file:///d:/02%20Project%20-%20VIBE%20CODING/Anshul%20Drive%20App/documentation/guides/ADMIN_GUIDE.md) | Admin dashboard, fleet, anomalies, reports & audit guide |
+| [Deployment Guide](file:///d:/02%20Project%20-%20VIBE%20CODING/Anshul%20Drive%20App/infrastructure/DEPLOYMENT_GUIDE.md) | Supabase & production deployment steps |
+| [Backup Strategy](file:///d:/02%20Project%20-%20VIBE%20CODING/Anshul%20Drive%20App/infrastructure/BACKUP_STRATEGY.md) | Database, storage & keystore backup procedures |
 | [Project Progress](file:///d:/02%20Project%20-%20VIBE%20CODING/Anshul%20Drive%20App/PROJECT_PROGRESS.md) | Live phase status, technical decisions log, known issues/blockers |
 
 ---

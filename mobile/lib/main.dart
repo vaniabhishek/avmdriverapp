@@ -3,11 +3,13 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'core/config/app_config.dart';
 import 'core/constants/app_theme.dart';
+import 'core/network/api_client.dart';
 import 'features/driver_fuel/data/fleet_repository.dart';
 import 'features/splash/splash_screen.dart';
 
-void main() {
+Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
+  await ApiClient.initBaseUrl();
   runApp(const ProviderScope(child: AnshulDriveApp()));
 }
 

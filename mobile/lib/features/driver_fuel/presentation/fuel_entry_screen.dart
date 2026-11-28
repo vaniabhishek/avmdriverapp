@@ -41,6 +41,7 @@ class _FuelEntryScreenState extends ConsumerState<FuelEntryScreen> {
   String? _compressedReceiptPath;
   bool _submitting = false;
   double _uploadProgress = 0;
+  int? _calculatedDistanceKm;
 
   @override
   void initState() {
@@ -255,7 +256,7 @@ class _FuelEntryScreenState extends ConsumerState<FuelEntryScreen> {
 
               // FIELD 2 – DRIVER NAME
               DropdownButtonFormField<String>(
-                value: _selectedDriverId,
+                initialValue: _selectedDriverId,
                 decoration: const InputDecoration(
                   labelText: 'Driver Name *',
                   prefixIcon: Icon(Icons.person_outline),
@@ -308,10 +309,24 @@ class _FuelEntryScreenState extends ConsumerState<FuelEntryScreen> {
                 controller: _odometerCtrl,
                 keyboardType: TextInputType.number,
                 inputFormatters: [FilteringTextInputFormatter.digitsOnly],
+                onChanged: (val) {
+                  final parsed = int.tryParse(val.trim());
+                  setState(() {
+                    if (parsed != null && prevOdo != null && parsed >= prevOdo) {
+                      _calculatedDistanceKm = parsed - prevOdo;
+                    } else {
+                      _calculatedDistanceKm = null;
+                    }
+                  });
+                },
                 decoration: InputDecoration(
                   labelText: 'Current Odometer (KM) *',
                   prefixIcon: const Icon(Icons.speed),
-                  helperText: prevOdo != null ? 'Previous valid reading: $prevOdo km' : null,
+                  helperText: prevOdo != null
+                      ? (_calculatedDistanceKm != null
+                          ? 'Previous: $prevOdo km • Distance: $_calculatedDistanceKm km'
+                          : 'Previous valid reading: $prevOdo km')
+                      : null,
                 ),
                 validator: (val) {
                   if (val == null || val.trim().isEmpty) return 'Enter odometer reading';

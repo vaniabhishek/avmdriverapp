@@ -1,4 +1,3 @@
-import 'dart:io';
 import 'package:dio/dio.dart';
 import 'package:flutter/material.dart';
 import 'package:path/path.dart' as p;
@@ -27,8 +26,11 @@ class _AdminReportsScreenState extends State<AdminReportsScreen> {
 
   Future<Map<String, dynamic>> _loadReport() async {
     final res = await ApiClient.dio.get<Map<String, dynamic>>('/reports/$_selectedReport');
-    return (res.data?['data'] as Map<String, dynamic>?) ??
-        {'rows': res.data?['data'] ?? []};
+    final raw = res.data?['data'];
+    if (raw is List) {
+      return {'rows': raw};
+    }
+    return (raw as Map<String, dynamic>?) ?? {'rows': []};
   }
 
   Future<void> _export(String format) async {
@@ -36,10 +38,11 @@ class _AdminReportsScreenState extends State<AdminReportsScreen> {
       final dir = await getTemporaryDirectory();
       final ext = format == 'xlsx' ? 'xlsx' : 'csv';
       final filePath = p.join(dir.path, 'anshul-fuel-report.$ext');
+      final reportType = _selectedReport == 'vehicle-expenses' ? 'vehicle_expenses' : 'fuel_records';
       await ApiClient.dio.download(
         '/reports/export',
         filePath,
-        queryParameters: {'format': format, 'reportType': 'fuel_records'},
+        queryParameters: {'format': format, 'reportType': reportType},
         options: Options(responseType: ResponseType.bytes),
       );
       await Share.shareXFiles([XFile(filePath)], text: 'Anshul - Drive App Fuel Report');
@@ -57,12 +60,15 @@ class _AdminReportsScreenState extends State<AdminReportsScreen> {
       padding: const EdgeInsets.all(16),
       children: [
         DropdownButtonFormField<String>(
-          value: _selectedReport,
-          decoration: const InputDecoration(labelText: 'Select Report'),
+          initialValue: _selectedReport,
+          decoration: const InputDecoration(labelText: 'Select Report (1–7)'),
           items: const [
-            DropdownMenuItem(value: 'vehicle-expenses', child: Text('Vehicle-wise Fuel Expense & Consumption')),
-            DropdownMenuItem(value: 'driver-records', child: Text('Driver-wise Fuel Records')),
-            DropdownMenuItem(value: 'fuel-efficiency', child: Text('Fuel Efficiency & Cost per KM')),
+            DropdownMenuItem(value: 'vehicle-expenses', child: Text('1. Vehicle-wise Fuel Expense')),
+            DropdownMenuItem(value: 'monthly-expenses', child: Text('2. Monthly Fuel Expense')),
+            DropdownMenuItem(value: 'vehicle-consumption', child: Text('3. Vehicle-wise Consumption & Distance')),
+            DropdownMenuItem(value: 'driver-records', child: Text('4. Driver-wise Fuel Records')),
+            DropdownMenuItem(value: 'fuel-efficiency', child: Text('5 & 6. Fuel Efficiency & Cost per KM')),
+            DropdownMenuItem(value: 'anomalies', child: Text('7. Anomaly Report')),
           ],
           onChanged: (val) {
             if (val == null) return;
@@ -77,17 +83,25 @@ class _AdminReportsScreenState extends State<AdminReportsScreen> {
           children: [
             Expanded(
               child: OutlinedButton.icon(
-                onPressed: () => _export('csv_excel'),
-                icon: const Icon(Icons.table_view_outlined),
-                label: const Text('Export CSV'),
+                onPressed: () => _export('csv'),
+                icon: const Icon(Icons.description_outlined, size: 18),
+                label: const Text('CSV'),
               ),
             ),
-            const SizedBox(width: 10),
+            const SizedBox(width: 8),
+            Expanded(
+              child: OutlinedButton.icon(
+                onPressed: () => _export('csv_excel'),
+                icon: const Icon(Icons.table_view_outlined, size: 18),
+                label: const Text('Excel CSV'),
+              ),
+            ),
+            const SizedBox(width: 8),
             Expanded(
               child: ElevatedButton.icon(
                 onPressed: () => _export('xlsx'),
-                icon: const Icon(Icons.download),
-                label: const Text('Export XLSX'),
+                icon: const Icon(Icons.download, size: 18),
+                label: const Text('XLSX'),
               ),
             ),
           ],
@@ -106,6 +120,15 @@ class _AdminReportsScreenState extends State<AdminReportsScreen> {
             final disclaimer = payload['efficiencyDisclaimer'] as String?;
             final rows = (payload['rows'] as List<dynamic>? ?? []).cast<Map<String, dynamic>>();
 
+            if (rows.isEmpty) {
+              return const Card(
+                child: Padding(
+                  padding: EdgeInsets.all(16),
+                  child: Text('No records found for this report period.'),
+                ),
+              );
+            }
+
             return Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
@@ -120,6 +143,19 @@ class _AdminReportsScreenState extends State<AdminReportsScreen> {
                     child: Text(disclaimer, style: const TextStyle(fontSize: 12)),
                   ),
                 ...rows.map((r) {
+                  if (_selectedReport == 'monthly-expenses') {
+                    return Card(
+                      margin: const EdgeInsets.only(bottom: 8),
+                      child: ListTile(
+                        title: Text(r['month'] as String, style: const TextStyle(fontWeight: FontWeight.w700)),
+                        subtitle: Text('${r['transactionCount']} entries • ${r['totalLitres']} L'),
+                        trailing: Text(
+                          IstFormatter.formatInr((r['totalAmountInr'] as num?) ?? 0),
+                          style: const TextStyle(fontWeight: FontWeight.w800, color: AppColors.primaryBlue),
+                        ),
+                      ),
+                    );
+                  }
                   if (_selectedReport == 'fuel-efficiency') {
                     final sufficient = r['dataSufficiencyStatus'] == 'SUFFICIENT';
                     return Card(
@@ -151,11 +187,24 @@ class _AdminReportsScreenState extends State<AdminReportsScreen> {
                       ),
                     );
                   }
+                  if (_selectedReport == 'anomalies') {
+                    return Card(
+                      margin: const EdgeInsets.only(bottom: 8),
+                      child: ListTile(
+                        leading: const Icon(Icons.flag, color: AppColors.warningAmber),
+                        title: Text('${r['vehicle_name']} • ${r['display_label']}'),
+                        subtitle: Text('${r['transaction_code']} • ${r['description']}'),
+                        trailing: Chip(label: Text(r['resolution_status'] as String? ?? 'OPEN')),
+                      ),
+                    );
+                  }
                   return Card(
                     margin: const EdgeInsets.only(bottom: 8),
                     child: ListTile(
                       title: Text(r['vehicleName'] as String, style: const TextStyle(fontWeight: FontWeight.w700)),
-                      subtitle: Text('${r['transactionCount']} entries • ${r['totalLitres']} L'),
+                      subtitle: Text(
+                        '${r['transactionCount']} entries • ${r['totalLitres']} L${r['distanceTravelledKm'] != null ? ' • ${r['distanceTravelledKm']} km' : ''}',
+                      ),
                       trailing: Text(
                         IstFormatter.formatInr((r['totalAmountInr'] as num?) ?? 0),
                         style: const TextStyle(fontWeight: FontWeight.w800, color: AppColors.primaryBlue),

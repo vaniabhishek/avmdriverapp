@@ -1,11 +1,32 @@
 import 'package:dio/dio.dart';
 import '../config/app_config.dart';
+import '../storage/local_db.dart';
 import '../storage/secure_storage.dart';
 
 class ApiClient {
   ApiClient._();
 
   static final Dio dio = _createDio();
+
+  static String get currentBaseUrl => dio.options.baseUrl;
+
+  static Future<void> initBaseUrl() async {
+    final override = await LocalAppDatabase.loadServerUrlOverride();
+    if (override != null && override.isNotEmpty) {
+      dio.options.baseUrl = override;
+    }
+  }
+
+  static Future<void> setBaseUrl(String? url) async {
+    final clean = url?.trim();
+    if (clean == null || clean.isEmpty) {
+      dio.options.baseUrl = AppConfig.apiBaseUrl;
+      await LocalAppDatabase.saveServerUrlOverride(null);
+    } else {
+      dio.options.baseUrl = clean;
+      await LocalAppDatabase.saveServerUrlOverride(clean);
+    }
+  }
 
   static Dio _createDio() {
     final client = Dio(
@@ -45,7 +66,7 @@ class ApiClient {
       if (error.type == DioExceptionType.connectionTimeout ||
           error.type == DioExceptionType.connectionError ||
           error.type == DioExceptionType.receiveTimeout) {
-        return 'No internet connection or server unreachable.';
+        return 'No internet connection or server unreachable (${dio.options.baseUrl}).';
       }
       return error.message ?? 'Network request failed.';
     }

@@ -154,6 +154,36 @@ class LocalAppDatabase {
     return jsonDecode(rows.first['payload_json'] as String) as Map<String, dynamic>;
   }
 
+  static Future<void> saveServerUrlOverride(String? url) async {
+    final db = await instance();
+    if (url == null || url.trim().isEmpty) {
+      await db.delete('bootstrap_cache', where: 'cache_key = ?', whereArgs: ['server_url']);
+      return;
+    }
+    await db.insert(
+      'bootstrap_cache',
+      {
+        'cache_key': 'server_url',
+        'payload_json': jsonEncode({'url': url.trim()}),
+        'updated_at_iso': DateTime.now().toIso8601String(),
+      },
+      conflictAlgorithm: ConflictAlgorithm.replace,
+    );
+  }
+
+  static Future<String?> loadServerUrlOverride() async {
+    final db = await instance();
+    final rows = await db.query(
+      'bootstrap_cache',
+      where: 'cache_key = ?',
+      whereArgs: ['server_url'],
+      limit: 1,
+    );
+    if (rows.isEmpty) return null;
+    final map = jsonDecode(rows.first['payload_json'] as String) as Map<String, dynamic>;
+    return map['url'] as String?;
+  }
+
   static Future<void> upsertQueueRecord(LocalFuelQueueRecord record) async {
     final db = await instance();
     await db.insert(

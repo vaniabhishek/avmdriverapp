@@ -36,7 +36,7 @@ class _AdminAnomaliesScreenState extends State<AdminAnomaliesScreen> {
             mainAxisSize: MainAxisSize.min,
             children: [
               DropdownButtonFormField<String>(
-                value: selectedStatus,
+                initialValue: selectedStatus,
                 items: const [
                   DropdownMenuItem(value: 'REVIEWED', child: Text('Mark Reviewed')),
                   DropdownMenuItem(value: 'RESOLVED', child: Text('Resolve')),

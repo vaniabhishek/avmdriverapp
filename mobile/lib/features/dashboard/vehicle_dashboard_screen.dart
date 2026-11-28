@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../core/config/app_config.dart';
 import '../../core/constants/app_colors.dart';
+import '../../core/network/api_client.dart';
 import '../../core/widgets/school_branding.dart';
 import '../admin/auth/admin_login_screen.dart';
 import '../driver_fuel/data/fleet_repository.dart';
@@ -22,11 +23,11 @@ class VehicleDashboardScreen extends ConsumerWidget {
     return Scaffold(
       appBar: AppBar(
         titleSpacing: 12,
-        title: Row(
+        title: const Row(
           children: [
-            const SchoolLogoWidget(size: 36),
-            const SizedBox(width: 10),
-            const Expanded(
+            SchoolLogoWidget(size: 36),
+            SizedBox(width: 10),
+            Expanded(
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
@@ -253,7 +254,7 @@ class _VehicleCard extends StatelessWidget {
             Expanded(
               child: vehicle.hasPhoto
                   ? Image.network(
-                      '${AppConfig.apiBaseUrl}/vehicles/${vehicle.id}/photo',
+                      '${ApiClient.currentBaseUrl}/vehicles/${vehicle.id}/photo',
                       fit: BoxFit.cover,
                       errorBuilder: (_, __, ___) => _PlaceholderVehicleArt(isBus: isBus),
                     )

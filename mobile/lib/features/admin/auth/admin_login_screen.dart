@@ -69,10 +69,57 @@ class _AdminLoginScreenState extends State<AdminLoginScreen> {
     }
   }
 
+  Future<void> _showServerConfigDialog() async {
+    final urlCtrl = TextEditingController(text: ApiClient.currentBaseUrl);
+    final saved = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('Backend Server URL'),
+        content: TextField(
+          controller: urlCtrl,
+          decoration: const InputDecoration(
+            labelText: 'API Base URL',
+            hintText: 'http://192.168.1.16:4000/api/v1',
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () async {
+              await ApiClient.setBaseUrl(null);
+              if (ctx.mounted) Navigator.pop(ctx, true);
+            },
+            child: const Text('Reset Default'),
+          ),
+          ElevatedButton(
+            onPressed: () async {
+              await ApiClient.setBaseUrl(urlCtrl.text);
+              if (ctx.mounted) Navigator.pop(ctx, true);
+            },
+            child: const Text('Save'),
+          ),
+        ],
+      ),
+    );
+    if (saved == true && mounted) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('Server URL set to ${ApiClient.currentBaseUrl}')),
+      );
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      appBar: AppBar(title: const Text('Admin Login')),
+      appBar: AppBar(
+        title: const Text('Admin Login'),
+        actions: [
+          IconButton(
+            tooltip: 'Configure Backend URL',
+            onPressed: _showServerConfigDialog,
+            icon: const Icon(Icons.dns_outlined),
+          ),
+        ],
+      ),
       body: SafeArea(
         child: SingleChildScrollView(
           padding: const EdgeInsets.all(24),

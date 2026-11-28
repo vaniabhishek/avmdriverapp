@@ -40,7 +40,7 @@ class _AdminShellScreenState extends State<AdminShellScreen> {
 
   @override
   Widget build(BuildContext context) {
-    final screens = const [
+    const screens = [
       AdminDashboardBody(),
       AdminFuelRecordsScreen(),
       AdminFleetScreen(),

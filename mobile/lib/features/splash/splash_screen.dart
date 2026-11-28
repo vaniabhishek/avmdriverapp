@@ -5,6 +5,7 @@ import '../../core/constants/app_colors.dart';
 import '../../core/widgets/school_branding.dart';
 import '../dashboard/vehicle_dashboard_screen.dart';
 import '../driver_fuel/data/fleet_repository.dart';
+import '../driver_fuel/domain/fleet_models.dart';
 
 class SplashScreen extends ConsumerStatefulWidget {
   const SplashScreen({super.key});
