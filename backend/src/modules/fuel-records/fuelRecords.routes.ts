@@ -15,7 +15,12 @@ import { sha256Hex } from '../../shared/utils/crypto.js';
 import { formatIsoDateToDisplay, formatSqlTimeToDisplay, toIstParts } from '../../shared/utils/istDate.js';
 import { evaluateFuelAnomalies } from '../anomalies/anomaly.engine.js';
 import { writeAuditLog } from '../audit-logs/audit.service.js';
+import {
+  dispatchFuelEntryNotifications,
+  type FuelNotificationPayload,
+} from '../notifications/notifications.service.js';
 import { loadAppSettings } from '../settings/settings.routes.js';
+import { computeFuelMetrics, recalculateVehicleChain } from './fuelCalculation.service.js';
 
 const uuidParams = z.object({ id: z.string().uuid() });
 
@@ -24,7 +29,7 @@ const createFuelRecordSchema = z
   .object({
     clientTransactionId: z.string().uuid(),
     vehicleId: z.string().uuid(),
-    driverId: z.string().uuid(),
+    driverId: z.string().uuid().optional(),
     capturedAt: z.string().datetime().optional(),
     odometerKm: z.number().int().nonnegative().max(9_999_999),
     fuelQuantityLitres: z.number().positive().max(2000),
@@ -32,6 +37,31 @@ const createFuelRecordSchema = z
     receiptUploadId: z.string().uuid(),
     remarks: z.string().trim().max(500).nullable().optional(),
     submissionSource: z.enum(['ONLINE', 'OFFLINE_SYNC']).default('ONLINE'),
+  })
+  .strict();
+
+const adminCreateHistoricalSchema = z
+  .object({
+    vehicleId: z.string().uuid(),
+    fuelDateIso: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
+    fuelTimeSql: z.string().regex(/^\d{2}:\d{2}(:\d{2})?$/).default('12:00:00'),
+    odometerKm: z.number().int().nonnegative().max(9_999_999),
+    fuelQuantityLitres: z.number().positive().max(2000),
+    fuelAmountInr: z.number().positive().max(500_000),
+    receiptUploadId: z.string().uuid().optional(),
+    remarks: z.string().trim().max(500).nullable().optional(),
+  })
+  .strict();
+
+const adminUpdateFuelRecordSchema = z
+  .object({
+    fuelDateIso: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(),
+    fuelTimeSql: z.string().regex(/^\d{2}:\d{2}(:\d{2})?$/).optional(),
+    odometerKm: z.number().int().nonnegative().max(9_999_999).optional(),
+    fuelQuantityLitres: z.number().positive().max(2000).optional(),
+    fuelAmountInr: z.number().positive().max(500_000).optional(),
+    remarks: z.string().trim().max(500).nullable().optional(),
+    recordStatus: z.enum(['SUBMITTED', 'UNDER_REVIEW', 'VERIFIED', 'CANCELLED']).optional(),
   })
   .strict();
 
@@ -48,7 +78,11 @@ interface FuelCreationContext {
   userAgent?: string | null;
 }
 
-async function createOrReplayFuelRecord(ctx: FuelCreationContext) {
+async function createOrReplayFuelRecord(ctx: FuelCreationContext): Promise<{
+  replayed: boolean;
+  data: Record<string, unknown>;
+  notificationPayload?: FuelNotificationPayload;
+}> {
   const { db, input } = ctx;
 
   // 1. Idempotency check
@@ -61,6 +95,8 @@ async function createOrReplayFuelRecord(ctx: FuelCreationContext) {
     odometer_km: number;
     previous_odometer_km: number | null;
     distance_travelled_km: number | null;
+    fuel_filling_gap_days: number | null;
+    mileage_km_per_litre: string | null;
     fuel_quantity_litres: string;
     fuel_amount_inr: string;
     record_status: string;
@@ -70,7 +106,8 @@ async function createOrReplayFuelRecord(ctx: FuelCreationContext) {
   }>(
     `SELECT fr.id, fr.transaction_code, fr.client_transaction_id, fr.fuel_date_ist::text,
             fr.fuel_time_ist::text, fr.odometer_km, fr.previous_odometer_km,
-            fr.distance_travelled_km, fr.fuel_quantity_litres::text, fr.fuel_amount_inr::text,
+            fr.distance_travelled_km, fr.fuel_filling_gap_days, fr.mileage_km_per_litre::text,
+            fr.fuel_quantity_litres::text, fr.fuel_amount_inr::text,
             fr.record_status, fr.is_flagged, v.vehicle_name, d.full_name AS driver_name
      FROM fuel_records fr
      JOIN vehicles v ON v.id = fr.vehicle_id
@@ -94,6 +131,8 @@ async function createOrReplayFuelRecord(ctx: FuelCreationContext) {
         odometerKm: row.odometer_km,
         previousOdometerKm: row.previous_odometer_km,
         distanceTravelledKm: row.distance_travelled_km,
+        gapDays: row.fuel_filling_gap_days,
+        mileageKmPerLitre: row.mileage_km_per_litre ? Number(row.mileage_km_per_litre) : null,
         fuelQuantityLitres: Number(row.fuel_quantity_litres),
         fuelAmountInr: Number(row.fuel_amount_inr),
         recordStatus: row.record_status,
@@ -103,11 +142,17 @@ async function createOrReplayFuelRecord(ctx: FuelCreationContext) {
     };
   }
 
-  // 2. Validate vehicle, driver, pending attachment, and settings
+  // 2. Validate vehicle, fixed assigned driver, pending attachment, and settings
   const settings = await loadAppSettings(db);
 
-  const vehicleRes = await db.query<{ id: string; vehicle_name: string; status: string }>(
-    'SELECT id, vehicle_name, status FROM vehicles WHERE id = $1',
+  const vehicleRes = await db.query<{
+    id: string;
+    vehicle_name: string;
+    status: string;
+    assigned_driver_id: string | null;
+    tank_capacity_litres: string | null;
+  }>(
+    'SELECT id, vehicle_name, status, assigned_driver_id, tank_capacity_litres::text FROM vehicles WHERE id = $1',
     [input.vehicleId]
   );
   const vehicle = vehicleRes.rows[0];
@@ -115,13 +160,19 @@ async function createOrReplayFuelRecord(ctx: FuelCreationContext) {
     throw new AppError(400, 'INVALID_VEHICLE', 'Selected vehicle is unavailable or inactive.');
   }
 
+  // Vehicle has a fixed assigned driver; fallback to vehicle's assigned_driver_id
+  const resolvedDriverId = vehicle.assigned_driver_id ?? input.driverId;
+  if (!resolvedDriverId) {
+    throw new AppError(400, 'DRIVER_NOT_ASSIGNED', 'No fixed driver is assigned to this vehicle.');
+  }
+
   const driverRes = await db.query<{ id: string; full_name: string; status: string }>(
     'SELECT id, full_name, status FROM drivers WHERE id = $1',
-    [input.driverId]
+    [resolvedDriverId]
   );
   const driver = driverRes.rows[0];
   if (!driver || driver.status !== 'ACTIVE') {
-    throw new AppError(400, 'INVALID_DRIVER', 'Selected driver is unavailable or inactive.');
+    throw new AppError(400, 'INVALID_DRIVER', 'Assigned driver is unavailable or inactive.');
   }
 
   const receiptRes = await db.query<{ id: string; status: string }>(
@@ -136,8 +187,9 @@ async function createOrReplayFuelRecord(ctx: FuelCreationContext) {
     throw new AppError(409, 'RECEIPT_ALREADY_LINKED', 'This receipt upload is already linked to a fuel record.');
   }
 
-  // 3. Date/Time resolution (respecting manual date restriction)
+  // 3. Date/Time resolution & future-date validation (Asia/Kolkata)
   const serverNow = new Date();
+  const todayIst = toIstParts(serverNow);
   const capturedDate =
     input.submissionSource === 'OFFLINE_SYNC' && input.capturedAt
       ? new Date(input.capturedAt)
@@ -146,19 +198,23 @@ async function createOrReplayFuelRecord(ctx: FuelCreationContext) {
       : serverNow;
 
   const ist = toIstParts(capturedDate);
+  if (ist.isoDate > todayIst.isoDate) {
+    throw new AppError(400, 'FUTURE_DATE_NOT_ALLOWED', 'Fuel filling date cannot be in the future.');
+  }
 
-  // 4. Previous valid odometer lookup (chronological prior to capturedDate)
-  const prevOdoRes = await db.query<{ odometer_km: number }>(
-    `SELECT odometer_km
+  // 4. Immediately preceding valid entry for the same vehicle (even across months)
+  const prevRes = await db.query<{ odometer_km: number; fuel_date_ist: string }>(
+    `SELECT odometer_km, fuel_date_ist::text
      FROM fuel_records
      WHERE vehicle_id = $1
        AND record_status <> 'CANCELLED'
-       AND captured_at <= $2
-     ORDER BY captured_at DESC, created_at DESC
+       AND (fuel_date_ist, fuel_time_ist, captured_at, created_at) <= ($2::date, $3::time, $4::timestamptz, NOW())
+     ORDER BY fuel_date_ist DESC, fuel_time_ist DESC, captured_at DESC, created_at DESC
      LIMIT 1`,
-    [input.vehicleId, capturedDate.toISOString()]
+    [input.vehicleId, ist.isoDate, ist.sqlTime, capturedDate.toISOString()]
   );
-  const previousOdometerKm = prevOdoRes.rows[0]?.odometer_km ?? null;
+  const previousOdometerKm = prevRes.rows[0]?.odometer_km ?? null;
+  const previousDateIso = prevRes.rows[0]?.fuel_date_ist ?? null;
 
   if (
     previousOdometerKm !== null &&
@@ -174,12 +230,15 @@ async function createOrReplayFuelRecord(ctx: FuelCreationContext) {
     );
   }
 
-  const distanceTravelledKm =
-    previousOdometerKm !== null && input.odometerKm >= previousOdometerKm
-      ? input.odometerKm - previousOdometerKm
-      : null;
+  const metrics = computeFuelMetrics({
+    currentOdometerKm: input.odometerKm,
+    currentDateIso: ist.isoDate,
+    currentLitres: input.fuelQuantityLitres,
+    previousOdometerKm,
+    previousDateIso,
+  });
 
-  // 5. Check duplicate window & daily frequency
+  // 5. Check duplicate window & daily frequency (legitimate multiple entries per day allowed outside narrow window)
   const dupRes = await db.query<{ count: string }>(
     `SELECT COUNT(*)::text AS count
      FROM fuel_records
@@ -211,6 +270,7 @@ async function createOrReplayFuelRecord(ctx: FuelCreationContext) {
     previousOdometerKm,
     fuelQuantityLitres: input.fuelQuantityLitres,
     fuelAmountInr: input.fuelAmountInr,
+    vehicleTankCapacityLitres: vehicle.tank_capacity_litres ? Number(vehicle.tank_capacity_litres) : null,
     hasReceipt: true,
     hasRecentDuplicate,
     entriesTodayForVehicle,
@@ -229,25 +289,29 @@ async function createOrReplayFuelRecord(ctx: FuelCreationContext) {
     `INSERT INTO fuel_records (
        transaction_code, client_transaction_id, vehicle_id, driver_id,
        fuel_date_ist, fuel_time_ist, captured_at, odometer_km, previous_odometer_km,
-       distance_travelled_km, fuel_quantity_litres, fuel_amount_inr, remarks,
+       distance_travelled_km, fuel_filling_gap_days, mileage_km_per_litre,
+       fuel_quantity_litres, fuel_amount_inr, remarks,
        submission_source, record_status, is_flagged
      ) VALUES (
        $1, $2, $3, $4,
        $5::date, $6::time, $7::timestamptz, $8, $9,
-       $10, $11, $12, $13,
-       $14, $15, $16
+       $10, $11, $12,
+       $13, $14, $15,
+       $16, $17, $18
      ) RETURNING id`,
     [
       transactionCode,
       input.clientTransactionId,
       input.vehicleId,
-      input.driverId,
+      driver.id,
       ist.isoDate,
       ist.sqlTime,
       capturedDate.toISOString(),
       input.odometerKm,
-      previousOdometerKm,
-      distanceTravelledKm,
+      metrics.previousOdometerKm,
+      metrics.distanceTravelledKm,
+      metrics.gapDays,
+      metrics.mileageKmPerLitre,
       input.fuelQuantityLitres,
       input.fuelAmountInr,
       input.remarks ?? null,
@@ -276,6 +340,11 @@ async function createOrReplayFuelRecord(ctx: FuelCreationContext) {
     );
   }
 
+  // Recalculate chain if an offline entry arrived chronologically earlier than newer entries
+  if (input.submissionSource === 'OFFLINE_SYNC') {
+    await recalculateVehicleChain(db, input.vehicleId);
+  }
+
   await writeAuditLog(db, {
     actorType: 'DRIVER',
     actorId: driver.id,
@@ -290,6 +359,8 @@ async function createOrReplayFuelRecord(ctx: FuelCreationContext) {
       odometerKm: input.odometerKm,
       fuelQuantityLitres: input.fuelQuantityLitres,
       fuelAmountInr: input.fuelAmountInr,
+      gapDays: metrics.gapDays,
+      mileageKmPerLitre: metrics.mileageKmPerLitre,
       isFlagged,
     },
     ipAddress: ctx.ipAddress ?? null,
@@ -307,13 +378,30 @@ async function createOrReplayFuelRecord(ctx: FuelCreationContext) {
       fuelDateIst: ist.displayDate,
       fuelTimeIst: ist.displayTime,
       odometerKm: input.odometerKm,
-      previousOdometerKm,
-      distanceTravelledKm,
+      previousOdometerKm: metrics.previousOdometerKm,
+      distanceTravelledKm: metrics.distanceTravelledKm,
+      gapDays: metrics.gapDays,
+      mileageKmPerLitre: metrics.mileageKmPerLitre,
       fuelQuantityLitres: input.fuelQuantityLitres,
       fuelAmountInr: input.fuelAmountInr,
       recordStatus,
       isFlagged,
       idempotentReplay: false,
+    },
+    notificationPayload: {
+      fuelRecordId: recordId,
+      transactionCode,
+      vehicleId: vehicle.id,
+      vehicleName: vehicle.vehicle_name,
+      fuelDateDisplay: ist.displayDate,
+      fuelTimeDisplay: ist.displayTime,
+      fuelQuantityLitres: input.fuelQuantityLitres,
+      fuelAmountInr: input.fuelAmountInr,
+      odometerKm: input.odometerKm,
+      distanceTravelledKm: metrics.distanceTravelledKm,
+      mileageKmPerLitre: metrics.mileageKmPerLitre,
+      isFlagged,
+      flagLabels: anomalies.map((a) => a.displayLabel),
     },
   };
 }
@@ -380,6 +468,10 @@ export function createFuelRecordsRouter(
         })
       );
 
+      if (!result.replayed && result.notificationPayload) {
+        void dispatchFuelEntryNotifications(db, result.notificationPayload);
+      }
+
       res.status(result.replayed ? 200 : 201).json({
         success: true,
         message: result.replayed
@@ -408,6 +500,9 @@ export function createFuelRecordsRouter(
               userAgent: req.get('user-agent') ?? null,
             })
           );
+          if (!outcome.replayed && outcome.notificationPayload) {
+            void dispatchFuelEntryNotifications(db, outcome.notificationPayload);
+          }
           results.push({
             clientTransactionId: item.clientTransactionId,
             status: 'SYNCED',
@@ -428,6 +523,233 @@ export function createFuelRecordsRouter(
     }
   });
 
+  // AdminAuth: Add historical/backdated fuel entry & recalculate subsequent chain
+  router.post('/admin', requireAdmin, validateBody(adminCreateHistoricalSchema), async (req: AuthenticatedRequest, res, next) => {
+    try {
+      const input = req.body as z.infer<typeof adminCreateHistoricalSchema>;
+      const todayIst = toIstParts(new Date());
+      if (input.fuelDateIso > todayIst.isoDate) {
+        throw new AppError(400, 'FUTURE_DATE_NOT_ALLOWED', 'Fuel filling date cannot be in the future.');
+      }
+
+      const created = await runInTx(async (txDb) => {
+        const vehicleRes = await txDb.query<{
+          id: string;
+          vehicle_name: string;
+          assigned_driver_id: string | null;
+        }>('SELECT id, vehicle_name, assigned_driver_id FROM vehicles WHERE id = $1', [input.vehicleId]);
+        const vehicle = vehicleRes.rows[0];
+        if (!vehicle || !vehicle.assigned_driver_id) {
+          throw new AppError(400, 'INVALID_VEHICLE', 'Vehicle not found or has no assigned driver.');
+        }
+
+        const timeSql = input.fuelTimeSql.length === 5 ? `${input.fuelTimeSql}:00` : input.fuelTimeSql;
+        const capturedIso = `${input.fuelDateIso}T${timeSql}+05:30`;
+        const compactDate = input.fuelDateIso.replace(/-/g, '');
+        const seqRes = await txDb.query<{ seq: string }>("SELECT nextval('fuel_transaction_seq')::text AS seq");
+        const transactionCode = `AVM-${compactDate}-${(seqRes.rows[0]?.seq ?? '1').padStart(4, '0')}`;
+
+        const ins = await txDb.query<{ id: string }>(
+          `INSERT INTO fuel_records (
+             transaction_code, client_transaction_id, vehicle_id, driver_id,
+             fuel_date_ist, fuel_time_ist, captured_at, odometer_km,
+             fuel_quantity_litres, fuel_amount_inr, remarks,
+             submission_source, record_status, is_flagged
+           ) VALUES (
+             $1, $2, $3, $4,
+             $5::date, $6::time, $7::timestamptz, $8,
+             $9, $10, $11,
+             'ONLINE', 'VERIFIED', FALSE
+           ) RETURNING id`,
+          [
+            transactionCode,
+            crypto.randomUUID(),
+            vehicle.id,
+            vehicle.assigned_driver_id,
+            input.fuelDateIso,
+            timeSql,
+            new Date(capturedIso).toISOString(),
+            input.odometerKm,
+            input.fuelQuantityLitres,
+            input.fuelAmountInr,
+            input.remarks ?? null,
+          ]
+        );
+
+        const recordId = ins.rows[0]!.id;
+        if (input.receiptUploadId) {
+          await txDb.query(
+            "UPDATE fuel_record_attachments SET fuel_record_id = $1, status = 'LINKED' WHERE id = $2 AND status = 'PENDING'",
+            [recordId, input.receiptUploadId]
+          );
+        }
+
+        await recalculateVehicleChain(txDb, vehicle.id);
+
+        await writeAuditLog(txDb, {
+          actorType: 'ADMIN',
+          actorId: req.admin!.sub,
+          actorLabel: req.admin!.username,
+          action: 'FUEL_RECORD_ADMIN_CREATED',
+          entityType: 'fuel_record',
+          entityId: recordId,
+          newValues: input as unknown as Record<string, unknown>,
+          ipAddress: req.ip ?? null,
+          userAgent: req.get('user-agent') ?? null,
+        });
+
+        return { id: recordId, transactionCode };
+      });
+
+      res.status(201).json({ success: true, message: 'Historical fuel entry added and recalculated.', data: created });
+    } catch (err) {
+      next(err);
+    }
+  });
+
+  // AdminAuth: Edit historical fuel entry & recalculate subsequent chain
+  router.patch(
+    '/:id',
+    requireAdmin,
+    validateParams(uuidParams),
+    validateBody(adminUpdateFuelRecordSchema),
+    async (req: AuthenticatedRequest, res, next) => {
+      try {
+        const { id } = res.locals.validatedParams as { id: string };
+        const updates = req.body as z.infer<typeof adminUpdateFuelRecordSchema>;
+        const todayIst = toIstParts(new Date());
+        if (updates.fuelDateIso && updates.fuelDateIso > todayIst.isoDate) {
+          throw new AppError(400, 'FUTURE_DATE_NOT_ALLOWED', 'Fuel filling date cannot be in the future.');
+        }
+
+        const updated = await runInTx(async (txDb) => {
+          const existingRes = await txDb.query<Record<string, unknown>>(
+            'SELECT *, fuel_date_ist::text, fuel_time_ist::text FROM fuel_records WHERE id = $1',
+            [id]
+          );
+          const existing = existingRes.rows[0];
+          if (!existing) {
+            throw new AppError(404, 'FUEL_RECORD_NOT_FOUND', 'Fuel record not found.');
+          }
+
+          const nextDate = updates.fuelDateIso ?? String(existing.fuel_date_ist).slice(0, 10);
+          const rawTime = updates.fuelTimeSql ?? String(existing.fuel_time_ist);
+          const nextTime = rawTime.length === 5 ? `${rawTime}:00` : rawTime;
+          const nextCaptured = new Date(`${nextDate}T${nextTime}+05:30`).toISOString();
+
+          await txDb.query(
+            `UPDATE fuel_records
+             SET fuel_date_ist = $1::date,
+                 fuel_time_ist = $2::time,
+                 captured_at = $3::timestamptz,
+                 odometer_km = COALESCE($4, odometer_km),
+                 fuel_quantity_litres = COALESCE($5, fuel_quantity_litres),
+                 fuel_amount_inr = COALESCE($6, fuel_amount_inr),
+                 remarks = CASE WHEN $7::boolean THEN $8 ELSE remarks END,
+                 record_status = COALESCE($9, record_status),
+                 updated_at = NOW()
+             WHERE id = $10`,
+            [
+              nextDate,
+              nextTime,
+              nextCaptured,
+              updates.odometerKm ?? null,
+              updates.fuelQuantityLitres ?? null,
+              updates.fuelAmountInr ?? null,
+              updates.remarks !== undefined,
+              updates.remarks ?? null,
+              updates.recordStatus ?? null,
+              id,
+            ]
+          );
+
+          await recalculateVehicleChain(txDb, String(existing.vehicle_id));
+
+          await writeAuditLog(txDb, {
+            actorType: 'ADMIN',
+            actorId: req.admin!.sub,
+            actorLabel: req.admin!.username,
+            action: 'FUEL_RECORD_UPDATED',
+            entityType: 'fuel_record',
+            entityId: id,
+            previousValues: {
+              fuelDateIst: existing.fuel_date_ist,
+              odometerKm: existing.odometer_km,
+              fuelQuantityLitres: existing.fuel_quantity_litres,
+              fuelAmountInr: existing.fuel_amount_inr,
+              recordStatus: existing.record_status,
+            },
+            newValues: updates as unknown as Record<string, unknown>,
+            ipAddress: req.ip ?? null,
+            userAgent: req.get('user-agent') ?? null,
+          });
+
+          const refreshed = await txDb.query('SELECT * FROM fuel_records WHERE id = $1', [id]);
+          return refreshed.rows[0];
+        });
+
+        res.json({ success: true, message: 'Fuel record updated and vehicle chain recalculated.', data: updated });
+      } catch (err) {
+        next(err);
+      }
+    }
+  );
+
+  // AdminAuth: Soft-cancel fuel record & recalculate subsequent chain
+  router.delete(
+    '/:id',
+    requireAdmin,
+    validateParams(uuidParams),
+    async (req: AuthenticatedRequest, res, next) => {
+      try {
+        const { id } = res.locals.validatedParams as { id: string };
+
+        await runInTx(async (txDb) => {
+          const existingRes = await txDb.query<{ id: string; vehicle_id: string; record_status: string }>(
+            'SELECT id, vehicle_id, record_status FROM fuel_records WHERE id = $1',
+            [id]
+          );
+          const existing = existingRes.rows[0];
+          if (!existing) {
+            throw new AppError(404, 'FUEL_RECORD_NOT_FOUND', 'Fuel record not found.');
+          }
+
+          await txDb.query(
+            `UPDATE fuel_records
+             SET record_status = 'CANCELLED',
+                 is_flagged = FALSE,
+                 previous_odometer_km = NULL,
+                 distance_travelled_km = NULL,
+                 fuel_filling_gap_days = NULL,
+                 mileage_km_per_litre = NULL,
+                 updated_at = NOW()
+             WHERE id = $1`,
+            [id]
+          );
+
+          await recalculateVehicleChain(txDb, existing.vehicle_id);
+
+          await writeAuditLog(txDb, {
+            actorType: 'ADMIN',
+            actorId: req.admin!.sub,
+            actorLabel: req.admin!.username,
+            action: 'FUEL_RECORD_CANCELLED',
+            entityType: 'fuel_record',
+            entityId: id,
+            previousValues: { recordStatus: existing.record_status },
+            newValues: { recordStatus: 'CANCELLED' },
+            ipAddress: req.ip ?? null,
+            userAgent: req.get('user-agent') ?? null,
+          });
+        });
+
+        res.json({ success: true, message: 'Fuel record cancelled and subsequent records recalculated.' });
+      } catch (err) {
+        next(err);
+      }
+    }
+  );
+
   // DriverScope: Read-only vehicle fuel history (gated by application_settings)
   router.get('/vehicle-history/:id', validateParams(uuidParams), async (_req, res, next) => {
     try {
@@ -443,18 +765,24 @@ export function createFuelRecordsRouter(
         fuel_date_ist: string;
         fuel_time_ist: string;
         odometer_km: number;
+        previous_odometer_km: number | null;
+        distance_travelled_km: number | null;
+        fuel_filling_gap_days: number | null;
+        mileage_km_per_litre: string | null;
         fuel_quantity_litres: string;
         fuel_amount_inr: string;
         record_status: string;
         driver_name: string;
       }>(
         `SELECT fr.id, fr.transaction_code, fr.fuel_date_ist::text, fr.fuel_time_ist::text,
-                fr.odometer_km, fr.fuel_quantity_litres::text, fr.fuel_amount_inr::text,
+                fr.odometer_km, fr.previous_odometer_km, fr.distance_travelled_km,
+                fr.fuel_filling_gap_days, fr.mileage_km_per_litre::text,
+                fr.fuel_quantity_litres::text, fr.fuel_amount_inr::text,
                 fr.record_status, d.full_name AS driver_name
          FROM fuel_records fr
          JOIN drivers d ON d.id = fr.driver_id
          WHERE fr.vehicle_id = $1 AND fr.record_status <> 'CANCELLED'
-         ORDER BY fr.captured_at DESC, fr.created_at DESC
+         ORDER BY fr.fuel_date_ist DESC, fr.fuel_time_ist DESC, fr.captured_at DESC
          LIMIT 30`,
         [id]
       );
@@ -463,6 +791,7 @@ export function createFuelRecordsRouter(
         success: true,
         data: result.rows.map((r) => ({
           ...r,
+          mileageKmPerLitre: r.mileage_km_per_litre ? Number(r.mileage_km_per_litre) : null,
           fuelDateDisplay: formatIsoDateToDisplay(r.fuel_date_ist),
           fuelTimeDisplay: formatSqlTimeToDisplay(r.fuel_time_ist),
         })),
@@ -524,12 +853,7 @@ export function createFuelRecordsRouter(
         addFilter('fr.is_flagged = ?', req.query.isFlagged === 'true');
       }
       if (typeof req.query.search === 'string' && req.query.search.trim()) {
-        addFilter(
-          '(fr.transaction_code ILIKE ? OR v.vehicle_name ILIKE ? OR d.full_name ILIKE ? OR COALESCE(fr.remarks, \'\') ILIKE ?)',
-          `%${req.query.search.trim()}%`
-        );
-        // Wait: reused single placeholder above needs 4 separate placeholders or same param index! Let's fix cleanly:
-        conditions.pop();
+        params.push(`%${req.query.search.trim()}%`);
         const idx = params.length;
         conditions.push(
           `(fr.transaction_code ILIKE $${idx} OR v.vehicle_name ILIKE $${idx} OR d.full_name ILIKE $${idx} OR COALESCE(fr.remarks, '') ILIKE $${idx})`
@@ -538,13 +862,16 @@ export function createFuelRecordsRouter(
 
       const where = conditions.length ? `WHERE ${conditions.join(' AND ')}` : '';
       const sortMap: Record<string, string> = {
-        date: 'fr.captured_at',
+        date: 'fr.fuel_date_ist DESC, fr.fuel_time_ist',
         amount: 'fr.fuel_amount_inr',
         quantity: 'fr.fuel_quantity_litres',
         odometer: 'fr.odometer_km',
       };
-      const sortCol = sortMap[String(req.query.sortBy ?? 'date')] ?? 'fr.captured_at';
       const sortDir = req.query.sortOrder === 'asc' ? 'ASC' : 'DESC';
+      const sortExpr =
+        req.query.sortBy === 'date' || !req.query.sortBy
+          ? `fr.fuel_date_ist ${sortDir}, fr.fuel_time_ist ${sortDir}, fr.captured_at ${sortDir}`
+          : `${sortMap[String(req.query.sortBy)] ?? 'fr.captured_at'} ${sortDir}`;
 
       const countRes = await db.query<{ total: string }>(
         `SELECT COUNT(*)::text AS total
@@ -571,6 +898,8 @@ export function createFuelRecordsRouter(
         odometer_km: number;
         previous_odometer_km: number | null;
         distance_travelled_km: number | null;
+        fuel_filling_gap_days: number | null;
+        mileage_km_per_litre: string | null;
         fuel_quantity_litres: string;
         fuel_amount_inr: string;
         remarks: string | null;
@@ -583,13 +912,14 @@ export function createFuelRecordsRouter(
                 fr.driver_id, d.full_name AS driver_name,
                 fr.fuel_date_ist::text, fr.fuel_time_ist::text, fr.captured_at,
                 fr.odometer_km, fr.previous_odometer_km, fr.distance_travelled_km,
+                fr.fuel_filling_gap_days, fr.mileage_km_per_litre::text,
                 fr.fuel_quantity_litres::text, fr.fuel_amount_inr::text, fr.remarks,
                 fr.submission_source, fr.record_status, fr.is_flagged, fr.created_at
          FROM fuel_records fr
          JOIN vehicles v ON v.id = fr.vehicle_id
          JOIN drivers d ON d.id = fr.driver_id
          ${where}
-         ORDER BY ${sortCol} ${sortDir}
+         ORDER BY ${sortExpr}
          LIMIT $${dataParams.length - 1} OFFSET $${dataParams.length}`,
         dataParams
       );
@@ -598,6 +928,7 @@ export function createFuelRecordsRouter(
         success: true,
         data: rowsRes.rows.map((r) => ({
           ...r,
+          mileageKmPerLitre: r.mileage_km_per_litre ? Number(r.mileage_km_per_litre) : null,
           fuelDateDisplay: formatIsoDateToDisplay(r.fuel_date_ist),
           fuelTimeDisplay: formatSqlTimeToDisplay(r.fuel_time_ist),
         })),
@@ -634,6 +965,8 @@ export function createFuelRecordsRouter(
         odometer_km: number;
         previous_odometer_km: number | null;
         distance_travelled_km: number | null;
+        fuel_filling_gap_days: number | null;
+        mileage_km_per_litre: string | null;
         fuel_quantity_litres: string;
         fuel_amount_inr: string;
         remarks: string | null;
@@ -645,7 +978,7 @@ export function createFuelRecordsRouter(
       }>(
         `SELECT fr.*, v.vehicle_name, v.vehicle_number, v.vehicle_category,
                 d.full_name AS driver_name, d.mobile_number AS driver_mobile,
-                fr.fuel_date_ist::text, fr.fuel_time_ist::text
+                fr.fuel_date_ist::text, fr.fuel_time_ist::text, fr.mileage_km_per_litre::text
          FROM fuel_records fr
          JOIN vehicles v ON v.id = fr.vehicle_id
          JOIN drivers d ON d.id = fr.driver_id
@@ -680,6 +1013,7 @@ export function createFuelRecordsRouter(
         success: true,
         data: {
           ...record,
+          mileageKmPerLitre: record.mileage_km_per_litre ? Number(record.mileage_km_per_litre) : null,
           fuelDateDisplay: formatIsoDateToDisplay(record.fuel_date_ist),
           fuelTimeDisplay: formatSqlTimeToDisplay(record.fuel_time_ist),
           attachments: attachmentsRes.rows,

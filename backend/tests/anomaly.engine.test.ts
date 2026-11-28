@@ -48,6 +48,22 @@ describe('anomaly engine', () => {
       ])
     );
 
+    // Identical consecutive odometer reading, tank capacity, and abnormal fuel price check
+    const identicalFlags = evaluateFuelAnomalies({
+      odometerKm: 45000,
+      previousOdometerKm: 45000,
+      fuelQuantityLitres: 70,
+      fuelAmountInr: 14000, // 200 INR/L (> max 125 INR/L)
+      vehicleTankCapacityLitres: 60,
+      hasReceipt: true,
+      hasRecentDuplicate: false,
+      entriesTodayForVehicle: 0,
+      thresholds: DEFAULT_ANOMALY_THRESHOLDS,
+    });
+    expect(identicalFlags.map((f) => f.ruleCode)).toEqual(
+      expect.arrayContaining(['IDENTICAL_ODOMETER', 'HIGH_QUANTITY', 'ABNORMAL_FUEL_PRICE'])
+    );
+
     for (const flag of flags) {
       expect(ALLOWED_NEUTRAL_LABELS.has(flag.displayLabel)).toBe(true);
     }

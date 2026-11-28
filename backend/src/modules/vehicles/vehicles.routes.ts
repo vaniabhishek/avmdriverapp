@@ -26,6 +26,7 @@ const createVehicleSchema = z.object({
   vehicleNumber: z.string().trim().min(2).max(30).nullable().optional(),
   vehicleCategory: z.string().trim().min(2).max(40),
   fuelType: z.enum(['DIESEL', 'PETROL', 'CNG', 'ELECTRIC']).default('DIESEL'),
+  tankCapacityLitres: z.number().positive().max(2000).nullable().optional(),
   assignedDriverId: z.string().uuid().nullable().optional(),
   displayOrder: z.number().int().min(1).max(9999).default(100),
 });
@@ -56,7 +57,8 @@ export function createVehiclesRouter(db: DbClient, storage: StorageProvider): Ro
       const result = await db.query(
         `SELECT
            v.id, v.vehicle_code, v.vehicle_name, v.vehicle_number, v.vehicle_category,
-           v.fuel_type, v.photo_storage_key IS NOT NULL AS has_photo,
+           v.fuel_type, v.tank_capacity_litres::float8 AS tank_capacity_litres,
+           v.photo_storage_key IS NOT NULL AS has_photo,
            v.assigned_driver_id, d.full_name AS assigned_driver_name,
            v.status, v.display_order, v.created_at, v.updated_at,
            (
@@ -84,7 +86,8 @@ export function createVehiclesRouter(db: DbClient, storage: StorageProvider): Ro
       const result = await db.query(
         `SELECT
            v.id, v.vehicle_code, v.vehicle_name, v.vehicle_number, v.vehicle_category,
-           v.fuel_type, v.photo_storage_key IS NOT NULL AS has_photo,
+           v.fuel_type, v.tank_capacity_litres::float8 AS tank_capacity_litres,
+           v.photo_storage_key IS NOT NULL AS has_photo,
            v.assigned_driver_id, d.full_name AS assigned_driver_name,
            v.status, v.display_order, v.created_at, v.updated_at,
            (
@@ -136,10 +139,18 @@ export function createVehiclesRouter(db: DbClient, storage: StorageProvider): Ro
 
       const created = await db.query(
         `INSERT INTO vehicles (
-           vehicle_code, vehicle_name, vehicle_number, vehicle_category, fuel_type, display_order
-         ) VALUES ($1, $2, $3, $4, $5, $6)
+           vehicle_code, vehicle_name, vehicle_number, vehicle_category, fuel_type, tank_capacity_litres, display_order
+         ) VALUES ($1, $2, $3, $4, $5, $6, $7)
          RETURNING *`,
-        [code, body.vehicleName, body.vehicleNumber ?? null, body.vehicleCategory, body.fuelType, body.displayOrder]
+        [
+          code,
+          body.vehicleName,
+          body.vehicleNumber ?? null,
+          body.vehicleCategory,
+          body.fuelType,
+          body.tankCapacityLitres ?? null,
+          body.displayOrder,
+        ]
       );
       const vehicle = created.rows[0]!;
 
@@ -191,10 +202,11 @@ export function createVehiclesRouter(db: DbClient, storage: StorageProvider): Ro
                vehicle_number = CASE WHEN $2::boolean THEN $3 ELSE vehicle_number END,
                vehicle_category = COALESCE($4, vehicle_category),
                fuel_type = COALESCE($5, fuel_type),
-               status = COALESCE($6, status),
-               display_order = COALESCE($7, display_order),
+               tank_capacity_litres = CASE WHEN $6::boolean THEN $7 ELSE tank_capacity_litres END,
+               status = COALESCE($8, status),
+               display_order = COALESCE($9, display_order),
                updated_at = NOW()
-           WHERE id = $8
+           WHERE id = $10
            RETURNING *`,
           [
             body.vehicleName ?? null,
@@ -202,6 +214,8 @@ export function createVehiclesRouter(db: DbClient, storage: StorageProvider): Ro
             body.vehicleNumber ?? null,
             body.vehicleCategory ?? null,
             body.fuelType ?? null,
+            body.tankCapacityLitres !== undefined,
+            body.tankCapacityLitres ?? null,
             body.status ?? null,
             body.displayOrder ?? null,
             id,

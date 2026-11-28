@@ -1,0 +1,174 @@
+import { cert, getApps, initializeApp, type ServiceAccount } from 'firebase-admin/app';
+import { getMessaging } from 'firebase-admin/messaging';
+import { env } from '../../config/env.js';
+import type { DbClient } from '../../db/pool.js';
+
+let firebaseReady = false;
+let firebaseChecked = false;
+
+function ensureFirebaseInitialized(): boolean {
+  if (firebaseChecked) return firebaseReady;
+  firebaseChecked = true;
+  if (!env.FIREBASE_SERVICE_ACCOUNT_JSON) {
+    return false;
+  }
+  try {
+    const parsed = JSON.parse(env.FIREBASE_SERVICE_ACCOUNT_JSON) as ServiceAccount;
+    if (getApps().length === 0) {
+      initializeApp({
+        credential: cert(parsed),
+      });
+    }
+    firebaseReady = true;
+  } catch (err) {
+    console.warn('Firebase Admin initialization skipped (invalid FIREBASE_SERVICE_ACCOUNT_JSON):', err);
+    firebaseReady = false;
+  }
+  return firebaseReady;
+}
+
+export interface FuelNotificationPayload {
+  fuelRecordId: string;
+  transactionCode: string;
+  vehicleId: string;
+  vehicleName: string;
+  fuelDateDisplay: string;
+  fuelTimeDisplay: string;
+  fuelQuantityLitres: number;
+  fuelAmountInr: number;
+  odometerKm: number;
+  distanceTravelledKm: number | null;
+  mileageKmPerLitre: number | null;
+  isFlagged: boolean;
+  flagLabels: string[];
+}
+
+export function formatNotificationMessage(
+  payload: FuelNotificationPayload,
+  type: 'FUEL_ENTRY' | 'ANOMALY_ALERT',
+  lang: 'en' | 'hi'
+): { title: string; body: string } {
+  const distText =
+    payload.distanceTravelledKm !== null ? `${payload.distanceTravelledKm.toLocaleString('en-IN')} km` : 'N/A';
+  const mileageText =
+    payload.mileageKmPerLitre !== null ? `${payload.mileageKmPerLitre.toFixed(2)} km/L` : 'N/A';
+  const amtText = `₹${payload.fuelAmountInr.toLocaleString('en-IN')}`;
+  const odoText = `${payload.odometerKm.toLocaleString('en-IN')} km`;
+
+  if (lang === 'hi') {
+    if (type === 'ANOMALY_ALERT') {
+      return {
+        title: `असामान्य ईंधन एंट्री – ${payload.vehicleName}`,
+        body: `वाहन: ${payload.vehicleName} | दिनांक/समय: ${payload.fuelDateDisplay}, ${payload.fuelTimeDisplay} | मात्रा: ${payload.fuelQuantityLitres} L | राशि: ${amtText} | रीडिंग: ${odoText} | दूरी: ${distText} | माइलेज: ${mileageText}`,
+      };
+    }
+    return {
+      title: `नई ईंधन एंट्री – ${payload.vehicleName}`,
+      body: `वाहन: ${payload.vehicleName} | दिनांक/समय: ${payload.fuelDateDisplay}, ${payload.fuelTimeDisplay} | मात्रा: ${payload.fuelQuantityLitres} L | राशि: ${amtText} | रीडिंग: ${odoText} | दूरी: ${distText} | माइलेज: ${mileageText}`,
+    };
+  }
+
+  if (type === 'ANOMALY_ALERT') {
+    return {
+      title: `Abnormal Fuel Entry – ${payload.vehicleName}`,
+      body: `Vehicle: ${payload.vehicleName} | ${payload.fuelDateDisplay}, ${payload.fuelTimeDisplay} | Fuel: ${payload.fuelQuantityLitres} L | Amount: ${amtText} | Reading: ${odoText} | Distance: ${distText} | Mileage: ${mileageText}`,
+    };
+  }
+
+  return {
+    title: `New Fuel Entry – ${payload.vehicleName}`,
+    body: `Vehicle: ${payload.vehicleName} | ${payload.fuelDateDisplay}, ${payload.fuelTimeDisplay} | Fuel: ${payload.fuelQuantityLitres} L | Amount: ${amtText} | Reading: ${odoText} | Distance: ${distText} | Mileage: ${mileageText}`,
+  };
+}
+
+/**
+ * Persists deduplicated admin notifications and dispatches FCM push messages
+ * after a new fuel transaction is committed. Never throws to block fuel submission.
+ */
+export async function dispatchFuelEntryNotifications(
+  db: DbClient,
+  payload: FuelNotificationPayload
+): Promise<void> {
+  try {
+    const adminsRes = await db.query<{ id: string }>(
+      'SELECT id FROM admin_users WHERE is_active = TRUE'
+    );
+    if (adminsRes.rows.length === 0) return;
+
+    const types: Array<'FUEL_ENTRY' | 'ANOMALY_ALERT'> = payload.isFlagged
+      ? ['FUEL_ENTRY', 'ANOMALY_ALERT']
+      : ['FUEL_ENTRY'];
+
+    for (const adminRow of adminsRes.rows) {
+      for (const notifType of types) {
+        await db.query(
+          `INSERT INTO admin_notifications (
+             admin_user_id, fuel_record_id, vehicle_id, notification_type, payload_json
+           ) VALUES ($1, $2, $3, $4, $5::jsonb)
+           ON CONFLICT (admin_user_id, fuel_record_id, notification_type) DO NOTHING`,
+          [adminRow.id, payload.fuelRecordId, payload.vehicleId, notifType, JSON.stringify(payload)]
+        );
+      }
+    }
+
+    if (!ensureFirebaseInitialized()) {
+      return;
+    }
+
+    const tokensRes = await db.query<{
+      id: string;
+      fcm_token: string;
+      preferred_language: 'en' | 'hi';
+    }>(
+      `SELECT id, fcm_token, preferred_language
+       FROM admin_device_tokens
+       WHERE is_active = TRUE`
+    );
+
+    if (tokensRes.rows.length === 0) return;
+
+    const primaryType: 'FUEL_ENTRY' | 'ANOMALY_ALERT' = payload.isFlagged
+      ? 'ANOMALY_ALERT'
+      : 'FUEL_ENTRY';
+
+    for (const device of tokensRes.rows) {
+      const lang = device.preferred_language === 'hi' ? 'hi' : 'en';
+      const msg = formatNotificationMessage(payload, primaryType, lang);
+      try {
+        await getMessaging().send({
+          token: device.fcm_token,
+          notification: {
+            title: msg.title,
+            body: msg.body,
+          },
+          data: {
+            fuelRecordId: payload.fuelRecordId,
+            vehicleId: payload.vehicleId,
+            notificationType: primaryType,
+          },
+          android: {
+            priority: 'high',
+            notification: {
+              channelId: payload.isFlagged ? 'anomaly_alerts_channel' : 'fuel_entries_channel',
+              icon: 'ic_stat_notify',
+              color: '#31358E',
+            },
+          },
+        });
+      } catch (err: unknown) {
+        const code = (err as { code?: string })?.code ?? '';
+        if (
+          code === 'messaging/registration-token-not-registered' ||
+          code === 'messaging/invalid-registration-token'
+        ) {
+          await db.query(
+            'UPDATE admin_device_tokens SET is_active = FALSE, updated_at = NOW() WHERE id = $1',
+            [device.id]
+          );
+        }
+      }
+    }
+  } catch (err) {
+    console.error('Notification dispatch failed:', err);
+  }
+}

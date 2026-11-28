@@ -1,15 +1,17 @@
 import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../core/constants/app_colors.dart';
 import '../../../core/network/api_client.dart';
+import '../notifications/admin_notifications_screen.dart';
 
-class AdminAnomaliesScreen extends StatefulWidget {
+class AdminAnomaliesScreen extends ConsumerStatefulWidget {
   const AdminAnomaliesScreen({super.key});
 
   @override
-  State<AdminAnomaliesScreen> createState() => _AdminAnomaliesScreenState();
+  ConsumerState<AdminAnomaliesScreen> createState() => _AdminAnomaliesScreenState();
 }
 
-class _AdminAnomaliesScreenState extends State<AdminAnomaliesScreen> {
+class _AdminAnomaliesScreenState extends ConsumerState<AdminAnomaliesScreen> {
   late Future<List<Map<String, dynamic>>> _flagsFuture;
 
   @override
@@ -71,6 +73,7 @@ class _AdminAnomaliesScreenState extends State<AdminAnomaliesScreen> {
       ),
     );
     if (saved == true && mounted) {
+      ref.invalidate(unreadNotificationCountProvider);
       setState(() => _flagsFuture = _fetchFlags());
     }
   }

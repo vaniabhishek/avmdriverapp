@@ -1,18 +1,22 @@
 import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import '../../../core/config/app_config.dart';
 import '../../../core/constants/app_colors.dart';
+import '../../../core/localization/app_strings.dart';
 import '../../../core/network/api_client.dart';
+import '../../../core/services/notification_service.dart';
 import '../../../core/storage/secure_storage.dart';
 import '../../../core/widgets/school_branding.dart';
 import '../dashboard/admin_shell_screen.dart';
 
-class AdminLoginScreen extends StatefulWidget {
+class AdminLoginScreen extends ConsumerStatefulWidget {
   const AdminLoginScreen({super.key});
 
   @override
-  State<AdminLoginScreen> createState() => _AdminLoginScreenState();
+  ConsumerState<AdminLoginScreen> createState() => _AdminLoginScreenState();
 }
 
-class _AdminLoginScreenState extends State<AdminLoginScreen> {
+class _AdminLoginScreenState extends ConsumerState<AdminLoginScreen> {
   final _formKey = GlobalKey<FormState>();
   final _accessKeyCtrl = TextEditingController();
   bool _obscure = true;
@@ -56,6 +60,9 @@ class _AdminLoginScreenState extends State<AdminLoginScreen> {
         username: admin['username'] as String? ?? 'admin',
       );
 
+      // Register device FCM token for real-time Admin notifications
+      await NotificationService.registerCurrentAdminDevice();
+
       if (!mounted) return;
       Navigator.of(context).pushReplacement(
         MaterialPageRoute<void>(builder: (_) => const AdminShellScreen()),
@@ -79,7 +86,7 @@ class _AdminLoginScreenState extends State<AdminLoginScreen> {
           controller: urlCtrl,
           decoration: const InputDecoration(
             labelText: 'API Base URL',
-            hintText: 'http://192.168.1.16:4000/api/v1',
+            hintText: 'https://avmdriverapp.onrender.com/api/v1',
           ),
         ),
         actions: [
@@ -109,10 +116,12 @@ class _AdminLoginScreenState extends State<AdminLoginScreen> {
 
   @override
   Widget build(BuildContext context) {
+    final s = AppStrings(ref.watch(localeProvider));
     return Scaffold(
       appBar: AppBar(
-        title: const Text('Admin Login'),
+        title: Text(s.t('admin_login')),
         actions: [
+          const GlobalLanguageToggle(),
           IconButton(
             tooltip: 'Configure Backend URL',
             onPressed: _showServerConfigDialog,
@@ -132,19 +141,19 @@ class _AdminLoginScreenState extends State<AdminLoginScreen> {
                 const Center(child: SchoolLogoWidget(size: 96)),
                 const SizedBox(height: 16),
                 const Text(
-                  'Anshul Vidhya Mandir',
+                  AppConfig.schoolName,
                   textAlign: TextAlign.center,
                   style: TextStyle(
-                    fontSize: 18,
+                    fontSize: 17,
                     fontWeight: FontWeight.w800,
                     color: AppColors.primaryBlue,
                   ),
                 ),
                 const SizedBox(height: 4),
-                const Text(
-                  'Administrator Access',
+                Text(
+                  s.t('admin_access'),
                   textAlign: TextAlign.center,
-                  style: TextStyle(fontSize: 14, color: AppColors.mutedText),
+                  style: const TextStyle(fontSize: 14, color: AppColors.mutedText),
                 ),
                 const SizedBox(height: 24),
                 if (_errorMessage != null)
@@ -164,7 +173,7 @@ class _AdminLoginScreenState extends State<AdminLoginScreen> {
                   controller: _accessKeyCtrl,
                   obscureText: _obscure,
                   decoration: InputDecoration(
-                    labelText: 'Admin Access Key',
+                    labelText: s.t('admin_access_key'),
                     prefixIcon: const Icon(Icons.vpn_key_outlined),
                     suffixIcon: IconButton(
                       onPressed: () => setState(() => _obscure = !_obscure),
@@ -172,7 +181,7 @@ class _AdminLoginScreenState extends State<AdminLoginScreen> {
                     ),
                   ),
                   validator: (val) =>
-                      (val == null || val.trim().isEmpty) ? 'Enter Admin Access Key' : null,
+                      (val == null || val.trim().isEmpty) ? s.t('enter_access_key') : null,
                 ),
                 const SizedBox(height: 20),
                 ElevatedButton(
@@ -183,7 +192,7 @@ class _AdminLoginScreenState extends State<AdminLoginScreen> {
                           height: 20,
                           child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white),
                         )
-                      : const Text('Login to Admin Mode'),
+                      : Text(s.t('login_admin_btn')),
                 ),
               ],
             ),

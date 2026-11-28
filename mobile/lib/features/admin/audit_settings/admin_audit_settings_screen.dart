@@ -1,15 +1,19 @@
 import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import '../../../core/config/app_config.dart';
 import '../../../core/constants/app_colors.dart';
+import '../../../core/localization/app_strings.dart';
 import '../../../core/network/api_client.dart';
+import '../../../core/widgets/school_branding.dart';
 
-class AdminAuditSettingsScreen extends StatefulWidget {
+class AdminAuditSettingsScreen extends ConsumerStatefulWidget {
   const AdminAuditSettingsScreen({super.key});
 
   @override
-  State<AdminAuditSettingsScreen> createState() => _AdminAuditSettingsScreenState();
+  ConsumerState<AdminAuditSettingsScreen> createState() => _AdminAuditSettingsScreenState();
 }
 
-class _AdminAuditSettingsScreenState extends State<AdminAuditSettingsScreen>
+class _AdminAuditSettingsScreenState extends ConsumerState<AdminAuditSettingsScreen>
     with SingleTickerProviderStateMixin {
   late final TabController _tabs;
   late Future<List<Map<String, dynamic>>> _auditFuture;
@@ -44,13 +48,13 @@ class _AdminAuditSettingsScreenState extends State<AdminAuditSettingsScreen>
     if (mounted) setState(() => _settingsFuture = _fetchSettings());
   }
 
-  Future<void> _showChangeKeyDialog() async {
+  Future<void> _showChangeKeyDialog(AppStrings s) async {
     final currentCtrl = TextEditingController();
     final newCtrl = TextEditingController();
     final changed = await showDialog<bool>(
       context: context,
       builder: (ctx) => AlertDialog(
-        title: const Text('Rotate Admin Access Key'),
+        title: Text(s.t('change_admin_key')),
         content: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
@@ -91,15 +95,16 @@ class _AdminAuditSettingsScreenState extends State<AdminAuditSettingsScreen>
 
   @override
   Widget build(BuildContext context) {
+    final s = AppStrings(ref.watch(localeProvider));
     return Column(
       children: [
         TabBar(
           controller: _tabs,
           labelColor: AppColors.primaryBlue,
           indicatorColor: AppColors.schoolYellow,
-          tabs: const [
-            Tab(text: 'Audit Logs'),
-            Tab(text: 'Settings'),
+          tabs: [
+            Tab(text: s.t('audit_logs')),
+            Tab(text: s.t('settings')),
           ],
         ),
         Expanded(
@@ -159,15 +164,50 @@ class _AdminAuditSettingsScreenState extends State<AdminAuditSettingsScreen>
                   return ListView(
                     padding: const EdgeInsets.all(16),
                     children: [
-                      ...settings.map((s) {
-                        final key = s['setting_key'] as String;
-                        final val = s['setting_value'];
+                      // Official School Branding & About Application Card
+                      Card(
+                        child: Padding(
+                          padding: const EdgeInsets.all(16),
+                          child: Column(
+                            children: [
+                              const SchoolLogoWidget(size: 76),
+                              const SizedBox(height: 10),
+                              Text(
+                                s.t('about_app'),
+                                style: const TextStyle(fontSize: 12, color: AppColors.mutedText, fontWeight: FontWeight.w600),
+                              ),
+                              const SizedBox(height: 4),
+                              const Text(
+                                AppConfig.appTitle,
+                                textAlign: TextAlign.center,
+                                style: TextStyle(fontSize: 17, fontWeight: FontWeight.w800, color: AppColors.primaryBlue),
+                              ),
+                              const SizedBox(height: 2),
+                              const Text(
+                                AppConfig.schoolName,
+                                textAlign: TextAlign.center,
+                                style: TextStyle(fontSize: 13, fontWeight: FontWeight.w700),
+                              ),
+                              const SizedBox(height: 2),
+                              const Text(
+                                AppConfig.schoolLocation,
+                                textAlign: TextAlign.center,
+                                style: TextStyle(fontSize: 12, color: AppColors.mutedText),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ),
+                      const SizedBox(height: 12),
+                      ...settings.map((sItem) {
+                        final key = sItem['setting_key'] as String;
+                        final val = sItem['setting_value'];
                         if (val is bool) {
                           return Card(
                             margin: const EdgeInsets.only(bottom: 10),
                             child: SwitchListTile(
                               title: Text(key.replaceAll('_', ' '), style: const TextStyle(fontWeight: FontWeight.w700)),
-                              subtitle: Text(s['description'] as String? ?? ''),
+                              subtitle: Text(sItem['description'] as String? ?? ''),
                               value: val,
                               onChanged: (next) => _updateBooleanSetting(key, next),
                             ),
@@ -183,9 +223,9 @@ class _AdminAuditSettingsScreenState extends State<AdminAuditSettingsScreen>
                       }),
                       const SizedBox(height: 12),
                       ElevatedButton.icon(
-                        onPressed: _showChangeKeyDialog,
+                        onPressed: () => _showChangeKeyDialog(s),
                         icon: const Icon(Icons.vpn_key),
-                        label: const Text('Change Admin Access Key'),
+                        label: Text(s.t('change_admin_key')),
                       ),
                     ],
                   );

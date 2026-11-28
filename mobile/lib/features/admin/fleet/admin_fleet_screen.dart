@@ -1,20 +1,22 @@
 import 'package:dio/dio.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:image_picker/image_picker.dart';
 import '../../../core/constants/app_colors.dart';
+import '../../../core/localization/app_strings.dart';
 import '../../../core/network/api_client.dart';
 import '../../../core/utils/ist_formatter.dart';
 import '../../driver_fuel/domain/fleet_models.dart';
 import '../../driver_fuel/presentation/vehicle_history_screen.dart';
 
-class AdminFleetScreen extends StatefulWidget {
+class AdminFleetScreen extends ConsumerStatefulWidget {
   const AdminFleetScreen({super.key});
 
   @override
-  State<AdminFleetScreen> createState() => _AdminFleetScreenState();
+  ConsumerState<AdminFleetScreen> createState() => _AdminFleetScreenState();
 }
 
-class _AdminFleetScreenState extends State<AdminFleetScreen> with SingleTickerProviderStateMixin {
+class _AdminFleetScreenState extends ConsumerState<AdminFleetScreen> with SingleTickerProviderStateMixin {
   late final TabController _tabs;
   late Future<List<Map<String, dynamic>>> _vehiclesFuture;
   late Future<List<Map<String, dynamic>>> _driversFuture;
@@ -40,6 +42,9 @@ class _AdminFleetScreenState extends State<AdminFleetScreen> with SingleTickerPr
     final nameCtrl = TextEditingController(text: existing?['vehicle_name'] as String? ?? '');
     final numCtrl = TextEditingController(text: existing?['vehicle_number'] as String? ?? '');
     final catCtrl = TextEditingController(text: existing?['vehicle_category'] as String? ?? 'School Bus');
+    final capCtrl = TextEditingController(
+      text: existing?['tank_capacity_litres'] != null ? '${existing!['tank_capacity_litres']}' : '',
+    );
     String fuelType = existing?['fuel_type'] as String? ?? 'DIESEL';
     String status = existing?['status'] as String? ?? 'ACTIVE';
     String? assignedDriverId = existing?['assigned_driver_id'] as String?;
@@ -61,6 +66,12 @@ class _AdminFleetScreenState extends State<AdminFleetScreen> with SingleTickerPr
                 TextField(controller: numCtrl, decoration: const InputDecoration(labelText: 'Vehicle Number')),
                 const SizedBox(height: 8),
                 TextField(controller: catCtrl, decoration: const InputDecoration(labelText: 'Category (School Bus / Force Vehicle) *')),
+                const SizedBox(height: 8),
+                TextField(
+                  controller: capCtrl,
+                  keyboardType: const TextInputType.numberWithOptions(decimal: true),
+                  decoration: const InputDecoration(labelText: 'Tank Capacity (Litres, Optional)'),
+                ),
                 const SizedBox(height: 8),
                 DropdownButtonFormField<String>(
                   initialValue: fuelType,
@@ -108,11 +119,13 @@ class _AdminFleetScreenState extends State<AdminFleetScreen> with SingleTickerPr
             TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Cancel')),
             ElevatedButton(
               onPressed: () async {
+                final cap = double.tryParse(capCtrl.text.trim());
                 final payload = {
                   'vehicleName': nameCtrl.text.trim(),
                   'vehicleNumber': numCtrl.text.trim().isEmpty ? null : numCtrl.text.trim(),
                   'vehicleCategory': catCtrl.text.trim(),
                   'fuelType': fuelType,
+                  'tankCapacityLitres': cap,
                   'assignedDriverId': assignedDriverId,
                   if (existing != null) 'status': status,
                 };
@@ -247,15 +260,16 @@ class _AdminFleetScreenState extends State<AdminFleetScreen> with SingleTickerPr
 
   @override
   Widget build(BuildContext context) {
+    final s = AppStrings(ref.watch(localeProvider));
     return Column(
       children: [
         TabBar(
           controller: _tabs,
           labelColor: AppColors.primaryBlue,
           indicatorColor: AppColors.schoolYellow,
-          tabs: const [
-            Tab(text: 'Vehicles'),
-            Tab(text: 'Drivers'),
+          tabs: [
+            Tab(text: s.t('vehicles')),
+            Tab(text: s.t('drivers')),
           ],
         ),
         Expanded(

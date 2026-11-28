@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import '../../../core/localization/app_strings.dart';
 import '../../../core/storage/local_db.dart';
 import '../../../core/utils/ist_formatter.dart';
 import '../../../core/widgets/school_branding.dart';
@@ -37,14 +38,16 @@ class _OfflineQueueScreenState extends ConsumerState<OfflineQueueScreen> {
 
   @override
   Widget build(BuildContext context) {
+    final s = AppStrings(ref.watch(localeProvider));
     return Scaffold(
       appBar: AppBar(
-        title: const Text('Offline Sync Status'),
+        title: Text(s.t('offline_sync_status'), overflow: TextOverflow.ellipsis),
         actions: [
+          const GlobalLanguageToggle(),
           TextButton.icon(
             onPressed: _syncing ? null : _syncNow,
             icon: const Icon(Icons.sync, color: Colors.white),
-            label: const Text('Sync Now', style: TextStyle(color: Colors.white)),
+            label: Text(s.t('sync_now'), style: const TextStyle(color: Colors.white)),
           ),
         ],
       ),
@@ -56,7 +59,7 @@ class _OfflineQueueScreenState extends ConsumerState<OfflineQueueScreen> {
           }
           final items = snapshot.data!;
           if (items.isEmpty) {
-            return const Center(child: Text('No local offline fuel entries recorded yet.'));
+            return Center(child: Text(s.t('no_offline_entries')));
           }
           return ListView.separated(
             padding: const EdgeInsets.all(16),

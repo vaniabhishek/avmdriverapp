@@ -12,6 +12,7 @@ import { createAuditLogsRouter } from './modules/audit-logs/auditLogs.routes.js'
 import { createAuthRouter } from './modules/auth/auth.routes.js';
 import { createDriversRouter } from './modules/drivers/drivers.routes.js';
 import { createFuelRecordsRouter } from './modules/fuel-records/fuelRecords.routes.js';
+import { createNotificationsRouter } from './modules/notifications/notifications.routes.js';
 import { createReportsRouter } from './modules/reports/reports.routes.js';
 import { createSettingsRouter, loadAppSettings } from './modules/settings/settings.routes.js';
 import { createVehiclesRouter } from './modules/vehicles/vehicles.routes.js';
@@ -65,7 +66,8 @@ export function createApp(deps: AppDependencies): Express {
         deps.db.query(
           `SELECT
              v.id, v.vehicle_code, v.vehicle_name, v.vehicle_number, v.vehicle_category,
-             v.fuel_type, v.photo_storage_key IS NOT NULL AS has_photo,
+             v.fuel_type, v.tank_capacity_litres::float8 AS tank_capacity_litres,
+             v.photo_storage_key IS NOT NULL AS has_photo,
              v.assigned_driver_id, d.full_name AS assigned_driver_name,
              v.display_order,
              (
@@ -112,6 +114,7 @@ export function createApp(deps: AppDependencies): Express {
   app.use('/api/v1/vehicles', createVehiclesRouter(deps.db, deps.storage));
   app.use('/api/v1/drivers', createDriversRouter(deps.db));
   app.use('/api/v1/fuel-records', createFuelRecordsRouter(deps.db, deps.storage, deps.runInTx));
+  app.use('/api/v1/notifications', createNotificationsRouter(deps.db));
   app.use('/api/v1/anomalies', createAnomaliesRouter(deps.db));
   app.use('/api/v1/reports', createReportsRouter(deps.db));
   app.use('/api/v1/audit-logs', createAuditLogsRouter(deps.db));

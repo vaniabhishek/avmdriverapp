@@ -95,11 +95,17 @@ function createInMemoryMockDb(adminHash: string): DbClient {
         return { rows: [] as T[], rowCount: 0, command: 'SELECT', oid: 0, fields: [] };
       }
 
-      if (sql.startsWith('UPDATE admin_sessions SET revoked_at = NOW()')) {
+      if (sql.includes('UPDATE admin_sessions SET revoked_at = NOW()')) {
         const jti = String(params[0]);
         const s = sessions.get(jti);
         if (s) s.revoked_at = new Date().toISOString();
-        return { rows: [] as T[], rowCount: 1, command: 'UPDATE', oid: 0, fields: [] };
+        return {
+          rows: (s ? [{ id: s.id }] : []) as unknown as T[],
+          rowCount: s ? 1 : 0,
+          command: 'UPDATE',
+          oid: 0,
+          fields: [],
+        };
       }
 
       if (sql.startsWith('INSERT INTO fuel_record_attachments')) {
@@ -119,8 +125,19 @@ function createInMemoryMockDb(adminHash: string): DbClient {
         };
       }
 
-      if (sql.includes('SELECT id, vehicle_name, status FROM vehicles WHERE id = $1')) {
-        const rows = params[0] === VEHICLE_ID ? [{ id: VEHICLE_ID, vehicle_name: 'Bus 01', status: 'ACTIVE' }] : [];
+      if (sql.includes('FROM vehicles WHERE id = $1')) {
+        const rows =
+          params[0] === VEHICLE_ID
+            ? [
+                {
+                  id: VEHICLE_ID,
+                  vehicle_name: 'Bus 01',
+                  status: 'ACTIVE',
+                  assigned_driver_id: DRIVER_ID,
+                  tank_capacity_litres: null,
+                },
+              ]
+            : [];
         return { rows: rows as unknown as T[], rowCount: rows.length, command: 'SELECT', oid: 0, fields: [] };
       }
 
@@ -140,9 +157,9 @@ function createInMemoryMockDb(adminHash: string): DbClient {
         };
       }
 
-      if (sql.includes('SELECT odometer_km FROM fuel_records')) {
+      if (sql.includes('SELECT odometer_km, fuel_date_ist::text FROM fuel_records')) {
         return {
-          rows: [{ odometer_km: 12000 }] as unknown as T[],
+          rows: [{ odometer_km: 12000, fuel_date_ist: '2026-11-25' }] as unknown as T[],
           rowCount: 1,
           command: 'SELECT',
           oid: 0,
@@ -177,10 +194,12 @@ function createInMemoryMockDb(adminHash: string): DbClient {
           odometer_km: params[7],
           previous_odometer_km: params[8],
           distance_travelled_km: params[9],
-          fuel_quantity_litres: String(params[10]),
-          fuel_amount_inr: String(params[11]),
-          record_status: params[14],
-          is_flagged: params[15],
+          fuel_filling_gap_days: params[10],
+          mileage_km_per_litre: params[11] !== null ? String(params[11]) : null,
+          fuel_quantity_litres: String(params[12]),
+          fuel_amount_inr: String(params[13]),
+          record_status: params[16],
+          is_flagged: params[17],
         });
         return { rows: [{ id }] as unknown as T[], rowCount: 1, command: 'INSERT', oid: 0, fields: [] };
       }

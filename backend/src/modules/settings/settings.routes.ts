@@ -14,6 +14,10 @@ export interface AnomalyThresholds {
   maxEntriesPerDayPerVehicle: number;
   minCostPerKmInr: number;
   maxCostPerKmInr: number;
+  minMileageKmPerLitre: number;
+  maxMileageKmPerLitre: number;
+  minFuelPricePerLitreInr: number;
+  maxFuelPricePerLitreInr: number;
 }
 
 export interface AppSettingsSnapshot {
@@ -32,6 +36,10 @@ export const DEFAULT_ANOMALY_THRESHOLDS: AnomalyThresholds = {
   maxEntriesPerDayPerVehicle: 3,
   minCostPerKmInr: 5,
   maxCostPerKmInr: 60,
+  minMileageKmPerLitre: 2.0,
+  maxMileageKmPerLitre: 25.0,
+  minFuelPricePerLitreInr: 65.0,
+  maxFuelPricePerLitreInr: 125.0,
 };
 
 export async function loadAppSettings(db: DbClient): Promise<AppSettingsSnapshot> {
@@ -64,6 +72,10 @@ const patchSettingsSchema = z.object({
       maxEntriesPerDayPerVehicle: z.number().int().positive(),
       minCostPerKmInr: z.number().nonnegative(),
       maxCostPerKmInr: z.number().positive(),
+      minMileageKmPerLitre: z.number().positive(),
+      maxMileageKmPerLitre: z.number().positive(),
+      minFuelPricePerLitreInr: z.number().positive(),
+      maxFuelPricePerLitreInr: z.number().positive(),
     })
     .partial()
     .optional(),

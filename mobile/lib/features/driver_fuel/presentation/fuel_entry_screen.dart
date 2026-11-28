@@ -4,13 +4,16 @@ import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:image_picker/image_picker.dart';
 import '../../../core/constants/app_colors.dart';
+import '../../../core/localization/app_strings.dart';
 import '../../../core/utils/ist_formatter.dart';
+import '../../../core/widgets/school_branding.dart';
 import '../data/fleet_repository.dart';
 import '../domain/fleet_models.dart';
 import 'submission_confirmation_screen.dart';
 
 /// Driver Mode Fuel Entry Screen
-/// Strictly implements the 9 approved fields. Fuel Station Name is intentionally excluded.
+/// Strictly implements full-tank-to-full-tank entry with fixed assigned driver (no driver exchange)
+/// and excludes Fuel Station Name.
 class FuelEntryScreen extends ConsumerStatefulWidget {
   final VehicleModel vehicle;
   final List<DriverModel> drivers;
@@ -35,13 +38,14 @@ class _FuelEntryScreenState extends ConsumerState<FuelEntryScreen> {
   final _remarksCtrl = TextEditingController();
   final _picker = ImagePicker();
 
-  String? _selectedDriverId;
+  DriverModel? _fixedDriver;
   late String _fuelDateDisplay;
   late String _fuelTimeDisplay;
   String? _compressedReceiptPath;
   bool _submitting = false;
   double _uploadProgress = 0;
   int? _calculatedDistanceKm;
+  double? _estimatedMileage;
 
   @override
   void initState() {
@@ -50,12 +54,22 @@ class _FuelEntryScreenState extends ConsumerState<FuelEntryScreen> {
     _fuelDateDisplay = IstFormatter.formatDate(nowIst);
     _fuelTimeDisplay = IstFormatter.formatTime(nowIst);
 
-    // Preselect assigned driver if active in dropdown
     final assignedId = widget.vehicle.assignedDriverId;
-    if (assignedId != null && widget.drivers.any((d) => d.id == assignedId)) {
-      _selectedDriverId = assignedId;
-    } else if (widget.drivers.isNotEmpty) {
-      _selectedDriverId = widget.drivers.first.id;
+    if (assignedId != null) {
+      for (final d in widget.drivers) {
+        if (d.id == assignedId) {
+          _fixedDriver = d;
+          break;
+        }
+      }
+    }
+    if (_fixedDriver == null && assignedId != null) {
+      _fixedDriver = DriverModel(
+        id: assignedId,
+        driverCode: '',
+        fullName: widget.vehicle.assignedDriverName ?? 'Assigned Driver',
+        status: 'ACTIVE',
+      );
     }
   }
 
@@ -66,6 +80,26 @@ class _FuelEntryScreenState extends ConsumerState<FuelEntryScreen> {
     _amountCtrl.dispose();
     _remarksCtrl.dispose();
     super.dispose();
+  }
+
+  void _recomputePreview() {
+    final prevOdo = widget.vehicle.latestOdometerKm;
+    final parsedOdo = int.tryParse(_odometerCtrl.text.trim());
+    final parsedLitres = double.tryParse(_quantityCtrl.text.trim());
+
+    setState(() {
+      if (parsedOdo != null && prevOdo != null && parsedOdo >= prevOdo) {
+        _calculatedDistanceKm = parsedOdo - prevOdo;
+        if (_calculatedDistanceKm! > 0 && parsedLitres != null && parsedLitres > 0) {
+          _estimatedMileage = _calculatedDistanceKm! / parsedLitres;
+        } else {
+          _estimatedMileage = null;
+        }
+      } else {
+        _calculatedDistanceKm = null;
+        _estimatedMileage = null;
+      }
+    });
   }
 
   Future<void> _pickReceipt(ImageSource source) async {
@@ -89,7 +123,7 @@ class _FuelEntryScreenState extends ConsumerState<FuelEntryScreen> {
     }
   }
 
-  void _showReceiptSourceSheet() {
+  void _showReceiptSourceSheet(AppStrings s) {
     showModalBottomSheet<void>(
       context: context,
       shape: const RoundedRectangleBorder(
@@ -101,9 +135,9 @@ class _FuelEntryScreenState extends ConsumerState<FuelEntryScreen> {
           child: Column(
             mainAxisSize: MainAxisSize.min,
             children: [
-              const Text(
-                'Attach Fuel Receipt',
-                style: TextStyle(fontSize: 16, fontWeight: FontWeight.w800),
+              Text(
+                s.t('attach_receipt_title'),
+                style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w800),
               ),
               const SizedBox(height: 12),
               ListTile(
@@ -111,7 +145,7 @@ class _FuelEntryScreenState extends ConsumerState<FuelEntryScreen> {
                   backgroundColor: AppColors.primaryBlue,
                   child: Icon(Icons.camera_alt, color: Colors.white),
                 ),
-                title: const Text('Capture with Camera', style: TextStyle(fontWeight: FontWeight.w700)),
+                title: Text(s.t('capture_camera'), style: const TextStyle(fontWeight: FontWeight.w700)),
                 onTap: () {
                   Navigator.pop(ctx);
                   _pickReceipt(ImageSource.camera);
@@ -122,7 +156,7 @@ class _FuelEntryScreenState extends ConsumerState<FuelEntryScreen> {
                   backgroundColor: AppColors.schoolYellow,
                   child: Icon(Icons.photo_library, color: AppColors.primaryBlue),
                 ),
-                title: const Text('Upload from Gallery', style: TextStyle(fontWeight: FontWeight.w700)),
+                title: Text(s.t('upload_gallery'), style: const TextStyle(fontWeight: FontWeight.w700)),
                 onTap: () {
                   Navigator.pop(ctx);
                   _pickReceipt(ImageSource.gallery);
@@ -135,28 +169,27 @@ class _FuelEntryScreenState extends ConsumerState<FuelEntryScreen> {
     );
   }
 
-  Future<void> _submit() async {
+  Future<void> _submit(AppStrings s) async {
     if (_submitting) return;
     if (!(_formKey.currentState?.validate() ?? false)) return;
 
-    if (_selectedDriverId == null) {
+    if (_fixedDriver == null) {
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Please select a driver.')),
+        SnackBar(content: Text(s.t('no_driver_assigned'))),
       );
       return;
     }
 
     if (_compressedReceiptPath == null) {
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          content: Text('Fuel receipt photo is mandatory before submitting.'),
+        SnackBar(
+          content: Text(s.t('receipt_mandatory_err')),
           backgroundColor: AppColors.errorRed,
         ),
       );
       return;
     }
 
-    final driver = widget.drivers.firstWhere((d) => d.id == _selectedDriverId);
     final odometerKm = int.parse(_odometerCtrl.text.trim());
     final litres = double.parse(_quantityCtrl.text.trim());
     final amountInr = double.parse(_amountCtrl.text.trim());
@@ -169,7 +202,7 @@ class _FuelEntryScreenState extends ConsumerState<FuelEntryScreen> {
     try {
       final result = await ref.read(fleetRepositoryProvider).submitFuelEntry(
             vehicle: widget.vehicle,
-            driver: driver,
+            driver: _fixedDriver!,
             odometerKm: odometerKm,
             fuelQuantityLitres: litres,
             fuelAmountInr: amountInr,
@@ -210,82 +243,98 @@ class _FuelEntryScreenState extends ConsumerState<FuelEntryScreen> {
 
   @override
   Widget build(BuildContext context) {
+    final s = AppStrings(ref.watch(localeProvider));
     final prevOdo = widget.vehicle.latestOdometerKm;
 
     return Scaffold(
-      appBar: AppBar(title: Text('Fuel Entry • ${widget.vehicle.vehicleName}')),
+      appBar: AppBar(
+        titleSpacing: 8,
+        title: Row(
+          children: [
+            const SchoolLogoWidget(size: 30),
+            const SizedBox(width: 8),
+            Expanded(
+              child: Text(
+                '${s.t('fuel_entry')} • ${widget.vehicle.vehicleName}',
+                overflow: TextOverflow.ellipsis,
+              ),
+            ),
+          ],
+        ),
+        actions: const [GlobalLanguageToggle()],
+      ),
       body: SafeArea(
         child: Form(
           key: _formKey,
           child: ListView(
             padding: const EdgeInsets.all(16),
             children: [
-              // FIELD 1 – VEHICLE (Locked)
+              // Locked Vehicle & Fixed Assigned Driver Card (no driver exchange)
               Card(
                 color: AppColors.primaryBlue,
                 child: Padding(
                   padding: const EdgeInsets.all(14),
-                  child: Row(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      const Icon(Icons.lock_outline, color: AppColors.schoolYellow),
-                      const SizedBox(width: 12),
-                      Expanded(
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Text(
-                              widget.vehicle.vehicleName,
+                      Row(
+                        children: [
+                          const Icon(Icons.lock_outline, color: AppColors.schoolYellow),
+                          const SizedBox(width: 10),
+                          Expanded(
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Text(
+                                  '${s.t('vehicle')}: ${widget.vehicle.vehicleName}',
+                                  style: const TextStyle(
+                                    color: Colors.white,
+                                    fontSize: 16,
+                                    fontWeight: FontWeight.w800,
+                                  ),
+                                ),
+                                Text(
+                                  '${widget.vehicle.vehicleCategory}${widget.vehicle.vehicleNumber != null ? ' • ${widget.vehicle.vehicleNumber}' : ''}',
+                                  style: const TextStyle(color: Colors.white70, fontSize: 12),
+                                ),
+                              ],
+                            ),
+                          ),
+                        ],
+                      ),
+                      const Divider(color: Colors.white24, height: 18),
+                      Row(
+                        children: [
+                          const Icon(Icons.person_outline, color: AppColors.schoolYellow, size: 18),
+                          const SizedBox(width: 8),
+                          Expanded(
+                            child: Text(
+                              '${s.t('assigned_driver')}: ${_fixedDriver?.fullName ?? s.t('no_driver_assigned')}',
                               style: const TextStyle(
                                 color: Colors.white,
-                                fontSize: 17,
-                                fontWeight: FontWeight.w800,
+                                fontSize: 13,
+                                fontWeight: FontWeight.w600,
                               ),
                             ),
-                            Text(
-                              '${widget.vehicle.vehicleCategory}${widget.vehicle.vehicleNumber != null ? ' • ${widget.vehicle.vehicleNumber}' : ''}',
-                              style: const TextStyle(color: Colors.white70, fontSize: 12),
-                            ),
-                          ],
-                        ),
+                          ),
+                        ],
                       ),
                     ],
                   ),
                 ),
               ),
-              const SizedBox(height: 14),
-
-              // FIELD 2 – DRIVER NAME
-              DropdownButtonFormField<String>(
-                initialValue: _selectedDriverId,
-                decoration: const InputDecoration(
-                  labelText: 'Driver Name *',
-                  prefixIcon: Icon(Icons.person_outline),
-                ),
-                items: widget.drivers
-                    .map(
-                      (d) => DropdownMenuItem<String>(
-                        value: d.id,
-                        child: Text(d.fullName),
-                      ),
-                    )
-                    .toList(),
-                onChanged: widget.rules.allowDriverOverrideOnFuelEntry
-                    ? (val) => setState(() => _selectedDriverId = val)
-                    : null,
-                validator: (val) => val == null ? 'Select a driver' : null,
-              ),
               const SizedBox(height: 12),
 
-              // FIELD 3 & 4 – AUTO FUEL DATE & TIME (IST)
+              // Auto Date & Time (IST)
               Row(
                 children: [
                   Expanded(
                     child: TextFormField(
                       initialValue: _fuelDateDisplay,
                       readOnly: true,
-                      decoration: const InputDecoration(
-                        labelText: 'Fuel Date (IST)',
-                        prefixIcon: Icon(Icons.calendar_today_outlined, size: 18),
+                      decoration: InputDecoration(
+                        labelText: '${s.t('date')} (IST)',
+                        prefixIcon: const Icon(Icons.calendar_today_outlined, size: 18),
                       ),
                     ),
                   ),
@@ -294,9 +343,9 @@ class _FuelEntryScreenState extends ConsumerState<FuelEntryScreen> {
                     child: TextFormField(
                       initialValue: _fuelTimeDisplay,
                       readOnly: true,
-                      decoration: const InputDecoration(
-                        labelText: 'Fuel Time (IST)',
-                        prefixIcon: Icon(Icons.access_time, size: 18),
+                      decoration: InputDecoration(
+                        labelText: '${s.t('time')} (IST)',
+                        prefixIcon: const Icon(Icons.access_time, size: 18),
                       ),
                     ),
                   ),
@@ -304,45 +353,43 @@ class _FuelEntryScreenState extends ConsumerState<FuelEntryScreen> {
               ),
               const SizedBox(height: 12),
 
-              // FIELD 5 – CURRENT ODOMETER (KM)
+              // Previous Reading (read-only indicator) & Current Reading
+              if (prevOdo != null) ...[
+                TextFormField(
+                  initialValue: '$prevOdo km',
+                  readOnly: true,
+                  decoration: InputDecoration(
+                    labelText: s.t('previous_reading'),
+                    prefixIcon: const Icon(Icons.history),
+                  ),
+                ),
+                const SizedBox(height: 12),
+              ],
+
               TextFormField(
                 controller: _odometerCtrl,
                 keyboardType: TextInputType.number,
                 inputFormatters: [FilteringTextInputFormatter.digitsOnly],
-                onChanged: (val) {
-                  final parsed = int.tryParse(val.trim());
-                  setState(() {
-                    if (parsed != null && prevOdo != null && parsed >= prevOdo) {
-                      _calculatedDistanceKm = parsed - prevOdo;
-                    } else {
-                      _calculatedDistanceKm = null;
-                    }
-                  });
-                },
+                onChanged: (_) => _recomputePreview(),
                 decoration: InputDecoration(
-                  labelText: 'Current Odometer (KM) *',
+                  labelText: '${s.t('current_reading')} (km) *',
                   prefixIcon: const Icon(Icons.speed),
-                  helperText: prevOdo != null
-                      ? (_calculatedDistanceKm != null
-                          ? 'Previous: $prevOdo km • Distance: $_calculatedDistanceKm km'
-                          : 'Previous valid reading: $prevOdo km')
-                      : null,
                 ),
                 validator: (val) {
-                  if (val == null || val.trim().isEmpty) return 'Enter odometer reading';
+                  if (val == null || val.trim().isEmpty) return s.t('enter_odometer');
                   final parsed = int.tryParse(val.trim());
-                  if (parsed == null || parsed < 0) return 'Enter a valid reading';
+                  if (parsed == null || parsed < 0) return s.t('invalid_odometer');
                   if (prevOdo != null &&
                       parsed < prevOdo &&
                       widget.rules.strictBlockLowerOdometer) {
-                    return 'Cannot be less than previous ($prevOdo km)';
+                    return '${s.t('odometer_lower_err')} ($prevOdo km)';
                   }
                   return null;
                 },
               ),
               const SizedBox(height: 12),
 
-              // FIELD 6 & 7 – FUEL QUANTITY (L) & AMOUNT (₹)
+              // Fuel Quantity (L) & Fuel Amount (₹)
               Row(
                 children: [
                   Expanded(
@@ -352,13 +399,14 @@ class _FuelEntryScreenState extends ConsumerState<FuelEntryScreen> {
                       inputFormatters: [
                         FilteringTextInputFormatter.allow(RegExp(r'^\d*\.?\d{0,2}')),
                       ],
-                      decoration: const InputDecoration(
-                        labelText: 'Fuel Qty (Litres) *',
-                        prefixIcon: Icon(Icons.local_gas_station_outlined),
+                      onChanged: (_) => _recomputePreview(),
+                      decoration: InputDecoration(
+                        labelText: '${s.t('fuel_quantity')} *',
+                        prefixIcon: const Icon(Icons.local_gas_station_outlined),
                       ),
                       validator: (val) {
                         final n = double.tryParse(val?.trim() ?? '');
-                        if (n == null || n <= 0) return 'Must be > 0';
+                        if (n == null || n <= 0) return s.t('must_be_gt_zero');
                         return null;
                       },
                     ),
@@ -371,31 +419,56 @@ class _FuelEntryScreenState extends ConsumerState<FuelEntryScreen> {
                       inputFormatters: [
                         FilteringTextInputFormatter.allow(RegExp(r'^\d*\.?\d{0,2}')),
                       ],
-                      decoration: const InputDecoration(
-                        labelText: 'Fuel Amount (₹) *',
+                      decoration: InputDecoration(
+                        labelText: '${s.t('fuel_amount')} *',
                         prefixText: '₹ ',
                       ),
                       validator: (val) {
                         final n = double.tryParse(val?.trim() ?? '');
-                        if (n == null || n <= 0) return 'Must be > 0';
+                        if (n == null || n <= 0) return s.t('must_be_gt_zero');
                         return null;
                       },
                     ),
                   ),
                 ],
               ),
+
+              if (prevOdo != null && _calculatedDistanceKm != null) ...[
+                const SizedBox(height: 10),
+                Container(
+                  padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+                  decoration: BoxDecoration(
+                    color: AppColors.primaryBlue.withValues(alpha: 0.08),
+                    borderRadius: BorderRadius.circular(10),
+                  ),
+                  child: Wrap(
+                    spacing: 16,
+                    runSpacing: 6,
+                    children: [
+                      Text(
+                        '${s.t('kilometres')}: $_calculatedDistanceKm km',
+                        style: const TextStyle(fontWeight: FontWeight.w700, color: AppColors.primaryBlue),
+                      ),
+                      Text(
+                        '${s.t('mileage')}: ${_estimatedMileage != null ? '${_estimatedMileage!.toStringAsFixed(2)} km/L' : 'N/A'}',
+                        style: const TextStyle(fontWeight: FontWeight.w700, color: AppColors.successGreen),
+                      ),
+                    ],
+                  ),
+                ),
+              ],
               const SizedBox(height: 14),
 
-              // FIELD 8 – MANDATORY FUEL RECEIPT PHOTO
+              // Mandatory Fuel Receipt Photo
               Card(
                 child: Padding(
                   padding: const EdgeInsets.all(14),
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.stretch,
                     children: [
-                      const Text(
-                        'Fuel Receipt Photo *',
-                        style: TextStyle(fontWeight: FontWeight.w700, fontSize: 14),
+                      Text(
+                        s.t('receipt_photo'),
+                        style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 14),
                       ),
                       const SizedBox(height: 8),
                       if (_compressedReceiptPath == null)
@@ -404,9 +477,9 @@ class _FuelEntryScreenState extends ConsumerState<FuelEntryScreen> {
                             minimumSize: const Size.fromHeight(56),
                             side: const BorderSide(color: AppColors.primaryBlue),
                           ),
-                          onPressed: _submitting ? null : _showReceiptSourceSheet,
+                          onPressed: _submitting ? null : () => _showReceiptSourceSheet(s),
                           icon: const Icon(Icons.camera_alt_outlined),
-                          label: const Text('Capture or Upload Receipt'),
+                          label: Text(s.t('capture_upload_receipt')),
                         )
                       else
                         Column(
@@ -422,9 +495,9 @@ class _FuelEntryScreenState extends ConsumerState<FuelEntryScreen> {
                             ),
                             const SizedBox(height: 8),
                             TextButton.icon(
-                              onPressed: _submitting ? null : _showReceiptSourceSheet,
+                              onPressed: _submitting ? null : () => _showReceiptSourceSheet(s),
                               icon: const Icon(Icons.refresh),
-                              label: const Text('Replace Receipt Photo'),
+                              label: Text(s.t('replace_receipt')),
                             ),
                           ],
                         ),
@@ -434,14 +507,14 @@ class _FuelEntryScreenState extends ConsumerState<FuelEntryScreen> {
               ),
               const SizedBox(height: 12),
 
-              // FIELD 9 – OPTIONAL REMARKS
+              // Optional Remarks
               TextFormField(
                 controller: _remarksCtrl,
                 maxLines: 2,
                 maxLength: 300,
-                decoration: const InputDecoration(
-                  labelText: 'Remarks (Optional)',
-                  prefixIcon: Icon(Icons.notes),
+                decoration: InputDecoration(
+                  labelText: s.t('remarks_optional'),
+                  prefixIcon: const Icon(Icons.notes),
                 ),
               ),
               const SizedBox(height: 12),
@@ -456,7 +529,7 @@ class _FuelEntryScreenState extends ConsumerState<FuelEntryScreen> {
               ],
 
               ElevatedButton.icon(
-                onPressed: _submitting ? null : _submit,
+                onPressed: _submitting ? null : () => _submit(s),
                 icon: _submitting
                     ? const SizedBox(
                         width: 18,
@@ -464,7 +537,7 @@ class _FuelEntryScreenState extends ConsumerState<FuelEntryScreen> {
                         child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white),
                       )
                     : const Icon(Icons.check_circle_outline),
-                label: Text(_submitting ? 'Submitting...' : 'Submit Fuel Entry'),
+                label: Text(_submitting ? s.t('submitting') : s.t('submit_entry')),
               ),
               const SizedBox(height: 20),
             ],

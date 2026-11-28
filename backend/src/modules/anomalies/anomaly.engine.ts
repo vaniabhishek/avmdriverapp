@@ -10,12 +10,15 @@ export type NeutralDisplayLabel =
 export interface AnomalyCandidate {
   ruleCode:
     | 'LOWER_ODOMETER'
+    | 'IDENTICAL_ODOMETER'
     | 'ODOMETER_JUMP'
     | 'DUPLICATE_SUSPECTED'
     | 'HIGH_QUANTITY'
     | 'HIGH_AMOUNT'
     | 'HIGH_FREQUENCY'
     | 'UNUSUAL_COST_PER_KM'
+    | 'ABNORMAL_MILEAGE'
+    | 'ABNORMAL_FUEL_PRICE'
     | 'MISSING_RECEIPT';
   displayLabel: NeutralDisplayLabel;
   description: string;
@@ -26,6 +29,7 @@ export interface AnomalyEvalInput {
   previousOdometerKm: number | null;
   fuelQuantityLitres: number;
   fuelAmountInr: number;
+  vehicleTankCapacityLitres?: number | null;
   hasReceipt: boolean;
   hasRecentDuplicate: boolean;
   entriesTodayForVehicle: number;
@@ -33,7 +37,8 @@ export interface AnomalyEvalInput {
 }
 
 /**
- * Evaluates fuel entry values against configurable school thresholds using strictly neutral labels.
+ * Evaluates full-tank fuel entry values against configurable school and vehicle-specific thresholds
+ * using strictly neutral labels.
  */
 export function evaluateFuelAnomalies(input: AnomalyEvalInput): AnomalyCandidate[] {
   const flags: AnomalyCandidate[] = [];
@@ -55,6 +60,12 @@ export function evaluateFuelAnomalies(input: AnomalyEvalInput): AnomalyCandidate
         displayLabel: 'Odometer Validation',
         description: `Entered odometer (${input.odometerKm} km) is lower than previous reading (${input.previousOdometerKm} km).`,
       });
+    } else if (delta === 0) {
+      flags.push({
+        ruleCode: 'IDENTICAL_ODOMETER',
+        displayLabel: 'Odometer Validation',
+        description: `Entered odometer (${input.odometerKm} km) is identical to the previous reading.`,
+      });
     } else if (delta > thresholds.maxOdometerJumpKm) {
       flags.push({
         ruleCode: 'ODOMETER_JUMP',
@@ -70,14 +81,28 @@ export function evaluateFuelAnomalies(input: AnomalyEvalInput): AnomalyCandidate
           description: `Calculated cost per km (₹${costPerKm.toFixed(2)}/km) is outside the expected ₹${thresholds.minCostPerKmInr}–₹${thresholds.maxCostPerKmInr}/km range.`,
         });
       }
+
+      const mileage = delta / input.fuelQuantityLitres;
+      if (mileage < thresholds.minMileageKmPerLitre || mileage > thresholds.maxMileageKmPerLitre) {
+        flags.push({
+          ruleCode: 'ABNORMAL_MILEAGE',
+          displayLabel: 'Unusual Entry',
+          description: `Calculated mileage (${mileage.toFixed(2)} km/L) is outside the expected ${thresholds.minMileageKmPerLitre}–${thresholds.maxMileageKmPerLitre} km/L range.`,
+        });
+      }
     }
   }
 
-  if (input.fuelQuantityLitres > thresholds.maxLitresPerEntry) {
+  const quantityLimit =
+    input.vehicleTankCapacityLitres && input.vehicleTankCapacityLitres > 0
+      ? input.vehicleTankCapacityLitres
+      : thresholds.maxLitresPerEntry;
+
+  if (input.fuelQuantityLitres > quantityLimit) {
     flags.push({
       ruleCode: 'HIGH_QUANTITY',
       displayLabel: 'Quantity Review',
-      description: `Fuel quantity (${input.fuelQuantityLitres} L) exceeds configured threshold of ${thresholds.maxLitresPerEntry} L.`,
+      description: `Fuel quantity (${input.fuelQuantityLitres} L) exceeds configured limit of ${quantityLimit} L.`,
     });
   }
 
@@ -87,6 +112,20 @@ export function evaluateFuelAnomalies(input: AnomalyEvalInput): AnomalyCandidate
       displayLabel: 'Unusual Entry',
       description: `Fuel amount (₹${input.fuelAmountInr.toFixed(2)}) exceeds configured threshold of ₹${thresholds.maxAmountInrPerEntry}.`,
     });
+  }
+
+  if (input.fuelQuantityLitres > 0) {
+    const effectivePrice = input.fuelAmountInr / input.fuelQuantityLitres;
+    if (
+      effectivePrice < thresholds.minFuelPricePerLitreInr ||
+      effectivePrice > thresholds.maxFuelPricePerLitreInr
+    ) {
+      flags.push({
+        ruleCode: 'ABNORMAL_FUEL_PRICE',
+        displayLabel: 'Unusual Entry',
+        description: `Effective fuel rate (₹${effectivePrice.toFixed(2)}/L) is outside the expected ₹${thresholds.minFuelPricePerLitreInr}–₹${thresholds.maxFuelPricePerLitreInr}/L range.`,
+      });
+    }
   }
 
   if (input.hasRecentDuplicate) {

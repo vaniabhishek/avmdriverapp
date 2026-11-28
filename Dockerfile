@@ -16,5 +16,6 @@ COPY backend/package*.json ./
 RUN npm ci --omit=dev
 
 COPY --from=builder /app/dist ./dist
+COPY backend/assets ./assets
 EXPOSE 4000
 CMD ["node", "dist/server.js"]

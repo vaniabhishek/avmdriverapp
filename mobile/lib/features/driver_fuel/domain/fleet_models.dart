@@ -5,6 +5,7 @@ class VehicleModel {
   final String? vehicleNumber;
   final String vehicleCategory;
   final String fuelType;
+  final double? tankCapacityLitres;
   final bool hasPhoto;
   final String? assignedDriverId;
   final String? assignedDriverName;
@@ -19,6 +20,7 @@ class VehicleModel {
     this.vehicleNumber,
     required this.vehicleCategory,
     required this.fuelType,
+    this.tankCapacityLitres,
     required this.hasPhoto,
     this.assignedDriverId,
     this.assignedDriverName,
@@ -35,6 +37,7 @@ class VehicleModel {
       vehicleNumber: json['vehicle_number'] as String?,
       vehicleCategory: json['vehicle_category'] as String,
       fuelType: json['fuel_type'] as String? ?? 'DIESEL',
+      tankCapacityLitres: (json['tank_capacity_litres'] as num?)?.toDouble(),
       hasPhoto: json['has_photo'] as bool? ?? false,
       assignedDriverId: json['assigned_driver_id'] as String?,
       assignedDriverName: json['assigned_driver_name'] as String?,
@@ -51,6 +54,7 @@ class VehicleModel {
         'vehicle_number': vehicleNumber,
         'vehicle_category': vehicleCategory,
         'fuel_type': fuelType,
+        'tank_capacity_litres': tankCapacityLitres,
         'has_photo': hasPhoto,
         'assigned_driver_id': assignedDriverId,
         'assigned_driver_name': assignedDriverName,

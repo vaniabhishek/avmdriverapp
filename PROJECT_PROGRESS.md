@@ -1,6 +1,6 @@
 # PROJECT PROGRESS — ANSHUL - DRIVE APP
 
-**Current Phase:** Phase 7 – Production Live (Render + Supabase + Signed Release APK Built)  
+**Current Phase:** V2 Upgrade Complete (Full-Tank Reports, PDF/XLSX/CSV, Bilingual EN/हिंदी, Notifications & Official Branding)  
 **Last Updated:** 28-11-2026  
 
 ---
@@ -9,14 +9,14 @@
 
 | Phase | Name | Status | Notes |
 | :- | :--- | :--- | :--- |
-| **0** | Discovery & Architecture | **Approved & Completed** | All Phase 0 specs documented. |
-| **1** | UI/UX & Design System | **Completed** | Official logo saved unaltered; theme, branding, Android manifests & release signing configured. |
-| **2** | Database & Backend Core | **Live on Render & Supabase** | Live HTTPS backend (`https://avmdriverapp.onrender.com`) verified against Supabase (`HEALTH=ok`, 9 vehicles, 9 drivers, `admin` user). |
-| **3** | Driver Mode | **Completed in Release APK** | Splash, 2-column vehicle grid, 9-field fuel entry (excluding Fuel Station Name), compressed receipt capture, `sqflite` offline queue, auto/manual sync, confirmation, and vehicle history compiled into `app-release.apk`. |
-| **4** | Admin Mode | **Completed in Release APK** | Admin Login, Dashboard KPIs + `fl_chart` charts + vehicle summaries + activity, Fuel Records filter/sort/zoomable receipt/flags/audit, Vehicle & Driver CRUD/photo upload/assignments/history, Flagged Review, Audit Logs diff view, and Settings/Key rotation compiled into `app-release.apk`. |
-| **5** | Reports & Analytics | **Completed in Release APK** | Backend dashboard + all 7 report endpoints + CSV/Excel-CSV/XLSX export verified; mobile Report (1–7) & Export UI compiled into `app-release.apk`. |
-| **6** | Integration & QA | **Verified** | Backend: 4 test files (11 tests) passed + live Render/Supabase endpoints verified. Mobile: `flutter analyze --no-fatal-infos` (0 errors/warnings), `flutter test` passed, and signed `app-release.apk` (`56.4MB`) built. |
-| **7** | Deployment & APK Release | **Completed** | Signed `mobile/build/app/outputs/flutter-apk/app-release.apk` (`56.4MB`) pointing to `https://avmdriverapp.onrender.com/api/v1`, plus installation, driver, admin, deployment & backup guides delivered. |
+| **0** | Discovery & Architecture | **Approved & Completed** | Phase 0 + V2 Upgrade Plan ([UPGRADE_PLAN_V2.md](file:///d:/02%20Project%20-%20VIBE%20CODING/Anshul%20Drive%20App/documentation/UPGRADE_PLAN_V2.md)) documented. |
+| **1** | UI/UX & Design System | **Completed** | Official school logo applied across adaptive Android launcher icons, splash, headers, PDF exports, monochrome notification icon, and About Application section. |
+| **2** | Database & Backend Core | **Migrated & Verified** | Applied `003_v2_calculations_and_notifications.sql` to Supabase; centralized `FuelCalculationService`, historical chain recalculation, `pdfkit` (Noto Sans + Devanagari), `exceljs`, and `firebase-admin` notification service built and verified (`tsc`, 5 test files / 17 Vitest tests passed). |
+| **3** | Driver Mode | **Completed in Release APK** | Fixed assigned driver lock (no driver exchange), full-tank-to-full-tank mileage/KM preview, `EN | हिंदी` AppBar toggle, offline sync queue, and confirmation screen compiled into `app-release.apk`. |
+| **4** | Admin Mode | **Completed in Release APK** | Redesigned Reports (Bus-wise & Monthly), Admin Notification Centre + bell badge + FCM service, historical add/edit/cancel with chain recalculation, vehicle tank capacity, and bilingual UI compiled into `app-release.apk`. |
+| **5** | Reports & Analytics | **Completed** | Bus-wise (9 columns + 5 weighted summary cards) and Monthly (all vehicles, `0` when empty, Grand Totals) with PDF, numeric Excel (`.xlsx`), and UTF-8 BOM CSV exports in English & Hindi. |
+| **6** | Integration & QA | **Verified** | Backend: 5 test files / 17 tests passed. Mobile: `flutter analyze --no-fatal-infos` (0 errors/warnings), 3/3 `flutter test` passed, signed `app-release.apk` (`58.1MB`) built. |
+| **7** | Deployment & APK Release | **Completed** | Signed `mobile/build/app/outputs/flutter-apk/app-release.apk` (`58.1MB`) targeting `https://avmdriverapp.onrender.com/api/v1`. |
 | **3** | Driver Mode | Pending | Depends on Phases 1 & 2. |
 | **4** | Admin Mode | Pending | Depends on Phases 1 & 2. |
 | **5** | Reports & Analytics | Pending | Depends on Phase 4. |

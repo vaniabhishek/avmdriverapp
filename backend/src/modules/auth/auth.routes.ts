@@ -173,10 +173,18 @@ export function createAuthRouter(db: DbClient): Router {
 
   router.post('/admin/logout', requireAdmin, async (req: AuthenticatedRequest, res, next) => {
     try {
-      await db.query(
-        'UPDATE admin_sessions SET revoked_at = NOW() WHERE token_jti = $1 AND revoked_at IS NULL',
+      const sessionRes = await db.query<{ id: string }>(
+        `UPDATE admin_sessions SET revoked_at = NOW()
+         WHERE token_jti = $1 AND revoked_at IS NULL
+         RETURNING id`,
         [req.admin!.jti]
       );
+      if (sessionRes.rows[0]) {
+        await db.query(
+          'UPDATE admin_device_tokens SET is_active = FALSE, updated_at = NOW() WHERE session_id = $1',
+          [sessionRes.rows[0].id]
+        );
+      }
       await writeAuditLog(db, {
         actorType: 'ADMIN',
         actorId: req.admin!.sub,

@@ -184,6 +184,32 @@ class LocalAppDatabase {
     return map['url'] as String?;
   }
 
+  static Future<void> saveLanguageCode(String code) async {
+    final db = await instance();
+    await db.insert(
+      'bootstrap_cache',
+      {
+        'cache_key': 'app_locale',
+        'payload_json': jsonEncode({'lang': code}),
+        'updated_at_iso': DateTime.now().toIso8601String(),
+      },
+      conflictAlgorithm: ConflictAlgorithm.replace,
+    );
+  }
+
+  static Future<String> loadLanguageCode() async {
+    final db = await instance();
+    final rows = await db.query(
+      'bootstrap_cache',
+      where: 'cache_key = ?',
+      whereArgs: ['app_locale'],
+      limit: 1,
+    );
+    if (rows.isEmpty) return 'en';
+    final map = jsonDecode(rows.first['payload_json'] as String) as Map<String, dynamic>;
+    return (map['lang'] as String?) == 'hi' ? 'hi' : 'en';
+  }
+
   static Future<void> upsertQueueRecord(LocalFuelQueueRecord record) async {
     final db = await instance();
     await db.insert(

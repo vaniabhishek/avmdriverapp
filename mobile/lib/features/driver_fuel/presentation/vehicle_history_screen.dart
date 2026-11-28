@@ -1,10 +1,12 @@
 import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../core/constants/app_colors.dart';
+import '../../../core/localization/app_strings.dart';
 import '../../../core/network/api_client.dart';
 import '../../../core/utils/ist_formatter.dart';
 import '../domain/fleet_models.dart';
 
-class VehicleHistoryScreen extends StatelessWidget {
+class VehicleHistoryScreen extends ConsumerWidget {
   final VehicleModel vehicle;
 
   const VehicleHistoryScreen({super.key, required this.vehicle});
@@ -18,9 +20,13 @@ class VehicleHistoryScreen extends StatelessWidget {
   }
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context, WidgetRef ref) {
+    final s = AppStrings(ref.watch(localeProvider));
     return Scaffold(
-      appBar: AppBar(title: Text('${vehicle.vehicleName} • Fuel History')),
+      appBar: AppBar(
+        title: Text('${vehicle.vehicleName} • ${s.t('entry_history')}'),
+        actions: const [GlobalLanguageToggle()],
+      ),
       body: FutureBuilder<List<Map<String, dynamic>>>(
         future: _fetchHistory(),
         builder: (context, snapshot) {
@@ -40,7 +46,7 @@ class VehicleHistoryScreen extends StatelessWidget {
           }
           final items = snapshot.data ?? [];
           if (items.isEmpty) {
-            return const Center(child: Text('No fuel transactions recorded for this vehicle yet.'));
+            return Center(child: Text(s.t('no_history_yet')));
           }
           return ListView.separated(
             padding: const EdgeInsets.all(16),
@@ -49,6 +55,8 @@ class VehicleHistoryScreen extends StatelessWidget {
             itemBuilder: (context, index) {
               final item = items[index];
               final amount = double.tryParse(item['fuel_amount_inr'].toString()) ?? 0;
+              final km = item['distance_travelled_km'];
+              final mileage = item['mileageKmPerLitre'];
               return Card(
                 child: ListTile(
                   title: Text(
@@ -56,8 +64,10 @@ class VehicleHistoryScreen extends StatelessWidget {
                     style: const TextStyle(fontWeight: FontWeight.w700),
                   ),
                   subtitle: Text(
-                    'Odometer: ${item['odometer_km']} km • ${item['fuel_quantity_litres']} L • ${item['driver_name']}',
+                    '${s.t('current_reading')}: ${item['odometer_km']} km • ${item['fuel_quantity_litres']} L\n'
+                    '${s.t('kilometres')}: ${km != null ? '$km km' : 'N/A'} • ${s.t('mileage')}: ${mileage != null ? '$mileage km/L' : 'N/A'}',
                   ),
+                  isThreeLine: true,
                   trailing: Column(
                     mainAxisAlignment: MainAxisAlignment.center,
                     crossAxisAlignment: CrossAxisAlignment.end,

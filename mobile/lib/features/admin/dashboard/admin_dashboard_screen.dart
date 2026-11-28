@@ -1,18 +1,21 @@
 import 'package:fl_chart/fl_chart.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../core/constants/app_colors.dart';
+import '../../../core/localization/app_strings.dart';
 import '../../../core/network/api_client.dart';
 import '../../../core/utils/ist_formatter.dart';
 import '../../../core/widgets/school_branding.dart';
+import '../notifications/admin_notifications_screen.dart';
 
-class AdminDashboardBody extends StatefulWidget {
+class AdminDashboardBody extends ConsumerStatefulWidget {
   const AdminDashboardBody({super.key});
 
   @override
-  State<AdminDashboardBody> createState() => _AdminDashboardBodyState();
+  ConsumerState<AdminDashboardBody> createState() => _AdminDashboardBodyState();
 }
 
-class _AdminDashboardBodyState extends State<AdminDashboardBody> {
+class _AdminDashboardBodyState extends ConsumerState<AdminDashboardBody> {
   late Future<Map<String, dynamic>> _dashboardFuture;
 
   @override
@@ -28,8 +31,10 @@ class _AdminDashboardBodyState extends State<AdminDashboardBody> {
 
   @override
   Widget build(BuildContext context) {
+    final s = AppStrings(ref.watch(localeProvider));
     return RefreshIndicator(
       onRefresh: () async {
+        ref.invalidate(unreadNotificationCountProvider);
         setState(() => _dashboardFuture = _loadDashboard());
         await _dashboardFuture;
       },
@@ -47,7 +52,7 @@ class _AdminDashboardBodyState extends State<AdminDashboardBody> {
                 const SizedBox(height: 12),
                 ElevatedButton(
                   onPressed: () => setState(() => _dashboardFuture = _loadDashboard()),
-                  child: const Text('Retry'),
+                  child: Text(s.t('retry')),
                 ),
               ],
             );
@@ -67,17 +72,13 @@ class _AdminDashboardBodyState extends State<AdminDashboardBody> {
               .cast<Map<String, dynamic>>();
           final flagged = (sections['flaggedTransactions'] as List<dynamic>? ?? [])
               .cast<Map<String, dynamic>>();
-          final vehicleSummaries = (sections['vehicleSummaries'] as List<dynamic>? ?? [])
-              .cast<Map<String, dynamic>>();
-          final recentActivity = (sections['recentAdminActivity'] as List<dynamic>? ?? [])
-              .cast<Map<String, dynamic>>();
 
           return ListView(
             padding: const EdgeInsets.all(16),
             children: [
-              const Text(
-                'Monthly & Fleet Overview',
-                style: TextStyle(fontSize: 16, fontWeight: FontWeight.w800),
+              Text(
+                s.t('monthly_fleet_overview'),
+                style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w800),
               ),
               const SizedBox(height: 12),
               GridView.count(
@@ -86,19 +87,19 @@ class _AdminDashboardBodyState extends State<AdminDashboardBody> {
                 physics: const NeverScrollableScrollPhysics(),
                 crossAxisSpacing: 10,
                 mainAxisSpacing: 10,
-                childAspectRatio: 1.55,
+                childAspectRatio: 1.5,
                 children: [
-                  _KpiCard(title: 'Total Vehicles', value: '${kpis['totalVehicles'] ?? 0}', icon: Icons.directions_bus),
-                  _KpiCard(title: 'Active Vehicles', value: '${kpis['activeVehicles'] ?? 0}', icon: Icons.check_circle_outline),
-                  _KpiCard(title: 'Active Drivers', value: '${kpis['totalDrivers'] ?? 0}', icon: Icons.people_outline),
-                  _KpiCard(title: "Today's Entries", value: '${kpis['todaysEntries'] ?? 0}', icon: Icons.today),
+                  _KpiCard(title: s.t('total_vehicles'), value: '${kpis['totalVehicles'] ?? 0}', icon: Icons.directions_bus),
+                  _KpiCard(title: s.t('active_vehicles'), value: '${kpis['activeVehicles'] ?? 0}', icon: Icons.check_circle_outline),
+                  _KpiCard(title: s.t('active_drivers'), value: '${kpis['totalDrivers'] ?? 0}', icon: Icons.people_outline),
+                  _KpiCard(title: s.t('todays_entries'), value: '${kpis['todaysEntries'] ?? 0}', icon: Icons.today),
                   _KpiCard(
-                    title: 'Monthly Expense',
+                    title: s.t('monthly_expense'),
                     value: IstFormatter.formatInr((kpis['monthlyFuelExpensesInr'] as num?) ?? 0),
                     icon: Icons.currency_rupee,
                   ),
                   _KpiCard(
-                    title: 'Total Litres',
+                    title: s.t('total_litres'),
                     value: '${((kpis['totalFuelLitres'] as num?) ?? 0).toStringAsFixed(1)} L',
                     icon: Icons.local_gas_station,
                   ),
@@ -106,7 +107,7 @@ class _AdminDashboardBodyState extends State<AdminDashboardBody> {
               ),
               const SizedBox(height: 10),
               _KpiCard(
-                title: 'Flagged Transactions (Requires Review)',
+                title: s.t('flagged_transactions'),
                 value: '${kpis['flaggedTransactions'] ?? 0}',
                 icon: Icons.flag_outlined,
                 highlightColor: AppColors.warningAmber,
@@ -114,7 +115,7 @@ class _AdminDashboardBodyState extends State<AdminDashboardBody> {
 
               if (monthlySeries.isNotEmpty) ...[
                 const SizedBox(height: 18),
-                const Text('Monthly Fuel Expenses (₹)', style: TextStyle(fontSize: 15, fontWeight: FontWeight.w800)),
+                Text(s.t('monthly_expense'), style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w800)),
                 const SizedBox(height: 8),
                 _BarChartCard(
                   items: monthlySeries,
@@ -126,7 +127,7 @@ class _AdminDashboardBodyState extends State<AdminDashboardBody> {
 
               if (vehicleSeries.isNotEmpty) ...[
                 const SizedBox(height: 18),
-                const Text('Vehicle-wise Fuel Expenses (₹)', style: TextStyle(fontSize: 15, fontWeight: FontWeight.w800)),
+                Text(s.t('bus_wise_report'), style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w800)),
                 const SizedBox(height: 8),
                 _BarChartCard(
                   items: vehicleSeries,
@@ -134,26 +135,15 @@ class _AdminDashboardBodyState extends State<AdminDashboardBody> {
                   valueKey: 'amountInr',
                   barColor: AppColors.schoolYellow,
                 ),
-                const SizedBox(height: 18),
-                const Text('Vehicle-wise Fuel Consumption (Litres)', style: TextStyle(fontSize: 15, fontWeight: FontWeight.w800)),
-                const SizedBox(height: 8),
-                _BarChartCard(
-                  items: vehicleSeries,
-                  labelKey: 'vehicleName',
-                  valueKey: 'litres',
-                  barColor: AppColors.successGreen,
-                ),
               ],
 
               if (entriesSeries.isNotEmpty) ...[
                 const SizedBox(height: 18),
-                const Text('Fuel Entries Over Time', style: TextStyle(fontSize: 15, fontWeight: FontWeight.w800)),
-                const SizedBox(height: 8),
                 _EntriesLineChartCard(items: entriesSeries),
               ],
 
               const SizedBox(height: 18),
-              const Text('Recent Fuel Transactions', style: TextStyle(fontSize: 16, fontWeight: FontWeight.w800)),
+              Text(s.t('recent_transactions'), style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w800)),
               const SizedBox(height: 8),
               if (recentTx.isEmpty)
                 const Card(child: Padding(padding: EdgeInsets.all(16), child: Text('No fuel transactions yet.')))
@@ -175,7 +165,7 @@ class _AdminDashboardBodyState extends State<AdminDashboardBody> {
                 ),
 
               const SizedBox(height: 16),
-              const Text('Open Flagged Alerts', style: TextStyle(fontSize: 16, fontWeight: FontWeight.w800)),
+              Text(s.t('open_flagged_alerts'), style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w800)),
               const SizedBox(height: 8),
               if (flagged.isEmpty)
                 const Card(child: Padding(padding: EdgeInsets.all(16), child: Text('No open flagged entries.')))
@@ -192,46 +182,6 @@ class _AdminDashboardBodyState extends State<AdminDashboardBody> {
                     ),
                   ),
                 ),
-
-              if (vehicleSummaries.isNotEmpty) ...[
-                const SizedBox(height: 16),
-                const Text('Vehicle-wise Monthly Summary', style: TextStyle(fontSize: 16, fontWeight: FontWeight.w800)),
-                const SizedBox(height: 8),
-                ...vehicleSummaries.map(
-                  (v) => Padding(
-                    padding: const EdgeInsets.only(bottom: 8),
-                    child: Card(
-                      child: ListTile(
-                        title: Text(v['vehicle_name'] as String, style: const TextStyle(fontWeight: FontWeight.w700)),
-                        subtitle: Text('${v['tx_count']} entries • ${double.tryParse(v['total_litres'].toString())?.toStringAsFixed(1) ?? '0'} L'),
-                        trailing: Text(
-                          IstFormatter.formatInr(double.tryParse(v['total_amount'].toString()) ?? 0),
-                          style: const TextStyle(fontWeight: FontWeight.w800, color: AppColors.primaryBlue),
-                        ),
-                      ),
-                    ),
-                  ),
-                ),
-              ],
-
-              if (recentActivity.isNotEmpty) ...[
-                const SizedBox(height: 16),
-                const Text('Recent Administrative Activity', style: TextStyle(fontSize: 16, fontWeight: FontWeight.w800)),
-                const SizedBox(height: 8),
-                ...recentActivity.map(
-                  (a) => Padding(
-                    padding: const EdgeInsets.only(bottom: 8),
-                    child: Card(
-                      child: ListTile(
-                        dense: true,
-                        leading: const Icon(Icons.history_edu, color: AppColors.primaryBlue, size: 20),
-                        title: Text(a['action'] as String? ?? '', style: const TextStyle(fontWeight: FontWeight.w700)),
-                        subtitle: Text('${a['actor_label']} • ${a['entity_type']}'),
-                      ),
-                    ),
-                  ),
-                ),
-              ],
             ],
           );
         },
@@ -263,7 +213,7 @@ class _BarChartCard extends StatelessWidget {
       child: Padding(
         padding: const EdgeInsets.fromLTRB(12, 16, 12, 10),
         child: SizedBox(
-          height: 170,
+          height: 160,
           child: BarChart(
             BarChartData(
               maxY: ceiling,
@@ -326,7 +276,7 @@ class _EntriesLineChartCard extends StatelessWidget {
       child: Padding(
         padding: const EdgeInsets.fromLTRB(12, 16, 16, 10),
         child: SizedBox(
-          height: 140,
+          height: 130,
           child: LineChart(
             LineChartData(
               borderData: FlBorderData(show: false),
@@ -414,7 +364,7 @@ class _KpiCard extends StatelessWidget {
               value,
               maxLines: 1,
               overflow: TextOverflow.ellipsis,
-              style: TextStyle(fontSize: 18, fontWeight: FontWeight.w800, color: highlightColor),
+              style: TextStyle(fontSize: 17, fontWeight: FontWeight.w800, color: highlightColor),
             ),
           ],
         ),

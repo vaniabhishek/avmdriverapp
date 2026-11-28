@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../core/config/app_config.dart';
 import '../../core/constants/app_colors.dart';
+import '../../core/localization/app_strings.dart';
 import '../../core/network/api_client.dart';
 import '../../core/widgets/school_branding.dart';
 import '../admin/auth/admin_login_screen.dart';
@@ -19,25 +20,28 @@ class VehicleDashboardScreen extends ConsumerWidget {
     final bootstrapAsync = ref.watch(bootstrapProvider);
     final pendingCountAsync = ref.watch(pendingQueueCountProvider);
     final pendingCount = pendingCountAsync.valueOrNull ?? 0;
+    final s = AppStrings(ref.watch(localeProvider));
 
     return Scaffold(
       appBar: AppBar(
-        titleSpacing: 12,
+        titleSpacing: 10,
         title: const Row(
           children: [
-            SchoolLogoWidget(size: 36),
-            SizedBox(width: 10),
+            SchoolLogoWidget(size: 34),
+            SizedBox(width: 8),
             Expanded(
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   Text(
                     AppConfig.appTitle,
-                    style: TextStyle(fontSize: 16, fontWeight: FontWeight.w800),
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(fontSize: 15, fontWeight: FontWeight.w800),
                   ),
                   Text(
                     AppConfig.schoolName,
-                    style: TextStyle(fontSize: 11, color: Colors.white70),
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(fontSize: 10, color: Colors.white70),
                   ),
                 ],
               ),
@@ -45,22 +49,25 @@ class VehicleDashboardScreen extends ConsumerWidget {
           ],
         ),
         actions: [
+          const GlobalLanguageToggle(),
           if (pendingCount > 0)
-            TextButton.icon(
+            IconButton(
+              tooltip: '$pendingCount ${s.t('pending')}',
               onPressed: () async {
                 await Navigator.of(context).push(
                   MaterialPageRoute<void>(builder: (_) => const OfflineQueueScreen()),
                 );
                 ref.invalidate(pendingQueueCountProvider);
               },
-              icon: const Icon(Icons.cloud_upload, color: AppColors.schoolYellow, size: 18),
-              label: Text(
-                '$pendingCount Pending',
-                style: const TextStyle(color: AppColors.schoolYellow, fontWeight: FontWeight.w700),
+              icon: Badge(
+                label: Text('$pendingCount'),
+                backgroundColor: AppColors.schoolYellow,
+                textColor: AppColors.primaryBlue,
+                child: const Icon(Icons.cloud_upload, color: AppColors.schoolYellow),
               ),
             ),
           IconButton(
-            tooltip: 'Refresh fleet',
+            tooltip: 'Refresh',
             onPressed: () {
               ref.invalidate(bootstrapProvider);
               ref.invalidate(pendingQueueCountProvider);
@@ -80,11 +87,11 @@ class VehicleDashboardScreen extends ConsumerWidget {
           error: (err, _) => ListView(
             padding: const EdgeInsets.all(24),
             children: [
-              Text('Unable to load vehicles: $err'),
+              Text('$err'),
               const SizedBox(height: 12),
               ElevatedButton(
                 onPressed: () => ref.invalidate(bootstrapProvider),
-                child: const Text('Retry'),
+                child: Text(s.t('retry')),
               ),
             ],
           ),
@@ -100,22 +107,22 @@ class VehicleDashboardScreen extends ConsumerWidget {
                     borderRadius: BorderRadius.circular(10),
                     border: Border.all(color: AppColors.warningAmber.withValues(alpha: 0.4)),
                   ),
-                  child: const Row(
+                  child: Row(
                     children: [
-                      Icon(Icons.wifi_off, color: AppColors.warningAmber, size: 18),
-                      SizedBox(width: 8),
+                      const Icon(Icons.wifi_off, color: AppColors.warningAmber, size: 18),
+                      const SizedBox(width: 8),
                       Expanded(
                         child: Text(
-                          'Offline mode active. Entries will save locally and sync automatically.',
-                          style: TextStyle(fontSize: 12, color: AppColors.darkText, fontWeight: FontWeight.w600),
+                          s.t('offline_banner'),
+                          style: const TextStyle(fontSize: 12, color: AppColors.darkText, fontWeight: FontWeight.w600),
                         ),
                       ),
                     ],
                   ),
                 ),
-              const Text(
-                'Select Vehicle for Fuel Entry',
-                style: TextStyle(
+              Text(
+                s.t('select_vehicle'),
+                style: const TextStyle(
                   fontSize: 17,
                   fontWeight: FontWeight.w800,
                   color: AppColors.darkText,
@@ -123,13 +130,10 @@ class VehicleDashboardScreen extends ConsumerWidget {
               ),
               const SizedBox(height: 12),
               if (data.vehicles.isEmpty)
-                const Card(
+                Card(
                   child: Padding(
-                    padding: EdgeInsets.all(20),
-                    child: Text(
-                      'No active vehicles found. Pull down to refresh once connected to the backend.',
-                      textAlign: TextAlign.center,
-                    ),
+                    padding: const EdgeInsets.all(20),
+                    child: Text(s.t('no_vehicles'), textAlign: TextAlign.center),
                   ),
                 )
               else
@@ -171,7 +175,6 @@ class VehicleDashboardScreen extends ConsumerWidget {
                   },
                 ),
               const SizedBox(height: 20),
-              // Visually distinct Admin Card at bottom of dashboard
               InkWell(
                 borderRadius: BorderRadius.circular(16),
                 onTap: () {
@@ -186,35 +189,35 @@ class VehicleDashboardScreen extends ConsumerWidget {
                     borderRadius: BorderRadius.circular(16),
                     border: Border.all(color: AppColors.schoolYellow, width: 2),
                   ),
-                  child: const Row(
+                  child: Row(
                     children: [
-                      CircleAvatar(
+                      const CircleAvatar(
                         radius: 22,
                         backgroundColor: AppColors.schoolYellow,
                         child: Icon(Icons.admin_panel_settings, color: AppColors.primaryBlue, size: 26),
                       ),
-                      SizedBox(width: 14),
+                      const SizedBox(width: 14),
                       Expanded(
                         child: Column(
                           crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
                             Text(
-                              'Admin Mode',
-                              style: TextStyle(
+                              s.t('admin_mode'),
+                              style: const TextStyle(
                                 color: AppColors.surfaceWhite,
                                 fontSize: 16,
                                 fontWeight: FontWeight.w800,
                               ),
                             ),
-                            SizedBox(height: 2),
+                            const SizedBox(height: 2),
                             Text(
-                              'Review fuel records, manage fleet & view reports',
-                              style: TextStyle(color: Colors.white70, fontSize: 12),
+                              s.t('admin_card_sub'),
+                              style: const TextStyle(color: Colors.white70, fontSize: 12),
                             ),
                           ],
                         ),
                       ),
-                      Icon(Icons.arrow_forward_ios, color: AppColors.schoolYellow, size: 18),
+                      const Icon(Icons.arrow_forward_ios, color: AppColors.schoolYellow, size: 18),
                     ],
                   ),
                 ),
