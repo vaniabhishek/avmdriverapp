@@ -130,3 +130,47 @@ class DriverRules {
     );
   }
 }
+
+class HolidayModel {
+  final String id;
+  final String holidayDate; // YYYY-MM-DD
+  final String holidayDateDisplay; // DD-MM-YYYY
+  final String title;
+  final String? titleHi;
+  final String? reason;
+  final bool isToday;
+
+  const HolidayModel({
+    required this.id,
+    required this.holidayDate,
+    required this.holidayDateDisplay,
+    required this.title,
+    this.titleHi,
+    this.reason,
+    this.isToday = false,
+  });
+
+  String localizedTitle(String langCode) {
+    if (langCode == 'hi' && titleHi != null && titleHi!.trim().isNotEmpty) {
+      return titleHi!;
+    }
+    return title;
+  }
+
+  factory HolidayModel.fromJson(Map<String, dynamic> json) {
+    final rawDate = (json['holiday_date'] as String? ?? '').split('T').first;
+    final display = json['holidayDateDisplay'] as String? ??
+        (rawDate.length == 10
+            ? '${rawDate.substring(8, 10)}-${rawDate.substring(5, 7)}-${rawDate.substring(0, 4)}'
+            : rawDate);
+    return HolidayModel(
+      id: json['id'] as String? ?? rawDate,
+      holidayDate: rawDate,
+      holidayDateDisplay: display,
+      title: json['title'] as String? ?? 'Holiday',
+      titleHi: json['title_hi'] as String?,
+      reason: json['reason'] as String?,
+      isToday: json['isToday'] as bool? ?? false,
+    );
+  }
+}

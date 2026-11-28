@@ -10,6 +10,7 @@ import '../anomalies/admin_anomalies_screen.dart';
 import '../audit_settings/admin_audit_settings_screen.dart';
 import '../fleet/admin_fleet_screen.dart';
 import '../fuel_records/admin_fuel_records_screen.dart';
+import '../holidays/admin_holidays_screen.dart';
 import '../notifications/admin_notifications_screen.dart';
 import '../reports/admin_reports_screen.dart';
 import 'admin_dashboard_screen.dart';
@@ -75,6 +76,15 @@ class _AdminShellScreenState extends ConsumerState<AdminShellScreen> {
         ),
         actions: [
           const GlobalLanguageToggle(),
+          IconButton(
+            tooltip: s.t('holidays'),
+            onPressed: () {
+              Navigator.of(context).push(
+                MaterialPageRoute<void>(builder: (_) => const AdminHolidaysScreen()),
+              );
+            },
+            icon: const Icon(Icons.event_busy_outlined),
+          ),
           IconButton(
             tooltip: s.t('notifications'),
             onPressed: () async {

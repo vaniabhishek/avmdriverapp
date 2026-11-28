@@ -14,6 +14,21 @@ rootProject.layout.buildDirectory.value(newBuildDir)
 subprojects {
     val newSubprojectBuildDir: Directory = newBuildDir.dir(project.name)
     project.layout.buildDirectory.value(newSubprojectBuildDir)
+
+    if (project.name == "file_picker") {
+        pluginManager.withPlugin("com.android.library") {
+            if (!plugins.hasPlugin("org.jetbrains.kotlin.android")) {
+                apply(plugin = "org.jetbrains.kotlin.android")
+            }
+        }
+        pluginManager.withPlugin("org.jetbrains.kotlin.android") {
+            extensions.configure<org.jetbrains.kotlin.gradle.dsl.KotlinAndroidProjectExtension> {
+                compilerOptions {
+                    jvmTarget.set(org.jetbrains.kotlin.gradle.dsl.JvmTarget.JVM_17)
+                }
+            }
+        }
+    }
 }
 subprojects {
     project.evaluationDependsOn(":app")

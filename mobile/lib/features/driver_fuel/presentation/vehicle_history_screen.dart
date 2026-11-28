@@ -4,6 +4,7 @@ import '../../../core/constants/app_colors.dart';
 import '../../../core/localization/app_strings.dart';
 import '../../../core/network/api_client.dart';
 import '../../../core/utils/ist_formatter.dart';
+import '../data/fleet_repository.dart';
 import '../domain/fleet_models.dart';
 
 class VehicleHistoryScreen extends ConsumerWidget {
@@ -48,6 +49,10 @@ class VehicleHistoryScreen extends ConsumerWidget {
           if (items.isEmpty) {
             return Center(child: Text(s.t('no_history_yet')));
           }
+          final holidayDates = {
+            for (final h in (ref.watch(bootstrapProvider).valueOrNull?.holidays ?? const []))
+              h.holidayDate: h,
+          };
           return ListView.separated(
             padding: const EdgeInsets.all(16),
             itemCount: items.length,
@@ -57,11 +62,32 @@ class VehicleHistoryScreen extends ConsumerWidget {
               final amount = double.tryParse(item['fuel_amount_inr'].toString()) ?? 0;
               final km = item['distance_travelled_km'];
               final mileage = item['mileageKmPerLitre'];
+              final isoDate = (item['fuel_date_ist']?.toString() ?? '').split('T').first;
+              final isHoliday = holidayDates.containsKey(isoDate);
               return Card(
+                color: isHoliday ? AppColors.errorBg : null,
                 child: ListTile(
-                  title: Text(
-                    '${item['fuelDateDisplay']} • ${item['fuelTimeDisplay']}',
-                    style: const TextStyle(fontWeight: FontWeight.w700),
+                  title: Row(
+                    children: [
+                      Expanded(
+                        child: Text(
+                          '${item['fuelDateDisplay']} • ${item['fuelTimeDisplay']}',
+                          style: const TextStyle(fontWeight: FontWeight.w700),
+                        ),
+                      ),
+                      if (isHoliday)
+                        Container(
+                          padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                          decoration: BoxDecoration(
+                            color: AppColors.errorRed,
+                            borderRadius: BorderRadius.circular(5),
+                          ),
+                          child: Text(
+                            s.t('holiday_tag'),
+                            style: const TextStyle(color: Colors.white, fontSize: 9, fontWeight: FontWeight.w800),
+                          ),
+                        ),
+                    ],
                   ),
                   subtitle: Text(
                     '${s.t('current_reading')}: ${item['odometer_km']} km • ${item['fuel_quantity_litres']} L\n'

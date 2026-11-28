@@ -18,12 +18,14 @@ class FuelEntryScreen extends ConsumerStatefulWidget {
   final VehicleModel vehicle;
   final List<DriverModel> drivers;
   final DriverRules rules;
+  final HolidayModel? todayHoliday;
 
   const FuelEntryScreen({
     super.key,
     required this.vehicle,
     required this.drivers,
     required this.rules,
+    this.todayHoliday,
   });
 
   @override
@@ -170,6 +172,16 @@ class _FuelEntryScreenState extends ConsumerState<FuelEntryScreen> {
   }
 
   Future<void> _submit(AppStrings s) async {
+    final activeHoliday = widget.todayHoliday ?? ref.read(bootstrapProvider).valueOrNull?.todayHoliday;
+    if (activeHoliday != null) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text('${s.t('holiday_blocked_today')}: ${activeHoliday.localizedTitle(ref.read(localeProvider))}'),
+          backgroundColor: AppColors.errorRed,
+        ),
+      );
+      return;
+    }
     if (_submitting) return;
     if (!(_formKey.currentState?.validate() ?? false)) return;
 
@@ -243,8 +255,11 @@ class _FuelEntryScreenState extends ConsumerState<FuelEntryScreen> {
 
   @override
   Widget build(BuildContext context) {
-    final s = AppStrings(ref.watch(localeProvider));
+    final lang = ref.watch(localeProvider);
+    final s = AppStrings(lang);
     final prevOdo = widget.vehicle.latestOdometerKm;
+    final activeHoliday = widget.todayHoliday ?? ref.watch(bootstrapProvider).valueOrNull?.todayHoliday;
+    final isBlockedByHoliday = activeHoliday != null;
 
     return Scaffold(
       appBar: AppBar(
@@ -269,6 +284,43 @@ class _FuelEntryScreenState extends ConsumerState<FuelEntryScreen> {
           child: ListView(
             padding: const EdgeInsets.all(16),
             children: [
+              if (isBlockedByHoliday)
+                Container(
+                  margin: const EdgeInsets.only(bottom: 12),
+                  padding: const EdgeInsets.all(14),
+                  decoration: BoxDecoration(
+                    color: AppColors.errorBg,
+                    borderRadius: BorderRadius.circular(12),
+                    border: Border.all(color: AppColors.errorRed, width: 1.5),
+                  ),
+                  child: Row(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      const Icon(Icons.event_busy, color: AppColors.errorRed, size: 26),
+                      const SizedBox(width: 10),
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              s.t('holiday_blocked_today'),
+                              style: const TextStyle(
+                                color: AppColors.errorRed,
+                                fontWeight: FontWeight.w800,
+                                fontSize: 14,
+                              ),
+                            ),
+                            const SizedBox(height: 4),
+                            Text(
+                              '${activeHoliday.localizedTitle(lang)} (${activeHoliday.holidayDateDisplay}) — ${s.t('holiday_entry_disabled_msg')}',
+                              style: const TextStyle(color: AppColors.darkText, fontSize: 12),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
               // Locked Vehicle & Fixed Assigned Driver Card (no driver exchange)
               Card(
                 color: AppColors.primaryBlue,
@@ -529,15 +581,21 @@ class _FuelEntryScreenState extends ConsumerState<FuelEntryScreen> {
               ],
 
               ElevatedButton.icon(
-                onPressed: _submitting ? null : () => _submit(s),
+                onPressed: (_submitting || isBlockedByHoliday) ? null : () => _submit(s),
                 icon: _submitting
                     ? const SizedBox(
                         width: 18,
                         height: 18,
                         child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white),
                       )
-                    : const Icon(Icons.check_circle_outline),
-                label: Text(_submitting ? s.t('submitting') : s.t('submit_entry')),
+                    : Icon(isBlockedByHoliday ? Icons.lock : Icons.check_circle_outline),
+                label: Text(
+                  isBlockedByHoliday
+                      ? s.t('holiday_blocked_today')
+                      : _submitting
+                          ? s.t('submitting')
+                          : s.t('submit_entry'),
+                ),
               ),
               const SizedBox(height: 20),
             ],

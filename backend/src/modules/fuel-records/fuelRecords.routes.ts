@@ -3,7 +3,7 @@ import { Router } from 'express';
 import { z } from 'zod';
 import { withTransaction, type DbClient } from '../../db/pool.js';
 import { createRequireAdminAuth, type AuthenticatedRequest } from '../../middleware/auth.middleware.js';
-import { imageUpload } from '../../middleware/upload.middleware.js';
+import { excelUpload, imageUpload } from '../../middleware/upload.middleware.js';
 import { validateBody, validateParams } from '../../middleware/validate.middleware.js';
 import {
   detectAllowedImageMime,
@@ -15,11 +15,13 @@ import { sha256Hex } from '../../shared/utils/crypto.js';
 import { formatIsoDateToDisplay, formatSqlTimeToDisplay, toIstParts } from '../../shared/utils/istDate.js';
 import { evaluateFuelAnomalies } from '../anomalies/anomaly.engine.js';
 import { writeAuditLog } from '../audit-logs/audit.service.js';
+import { findActiveHolidayForDate } from '../holidays/holidays.routes.js';
 import {
   dispatchFuelEntryNotifications,
   type FuelNotificationPayload,
 } from '../notifications/notifications.service.js';
 import { loadAppSettings } from '../settings/settings.routes.js';
+import { buildFuelImportTemplateBuffer, importFuelRecordsFromExcel } from './excelImport.service.js';
 import { computeFuelMetrics, recalculateVehicleChain } from './fuelCalculation.service.js';
 
 const uuidParams = z.object({ id: z.string().uuid() });
@@ -200,6 +202,15 @@ async function createOrReplayFuelRecord(ctx: FuelCreationContext): Promise<{
   const ist = toIstParts(capturedDate);
   if (ist.isoDate > todayIst.isoDate) {
     throw new AppError(400, 'FUTURE_DATE_NOT_ALLOWED', 'Fuel filling date cannot be in the future.');
+  }
+
+  const holiday = await findActiveHolidayForDate(db, ist.isoDate);
+  if (holiday) {
+    throw new AppError(
+      403,
+      'HOLIDAY_BLOCKED',
+      `Fuel entry is blocked on holiday (${holiday.title} - ${formatIsoDateToDisplay(holiday.holiday_date)}).`
+    );
   }
 
   // 4. Immediately preceding valid entry for the same vehicle (even across months)
@@ -744,6 +755,55 @@ export function createFuelRecordsRouter(
         });
 
         res.json({ success: true, message: 'Fuel record cancelled and subsequent records recalculated.' });
+      } catch (err) {
+        next(err);
+      }
+    }
+  );
+
+  // AdminAuth: Download standard .xlsx format for bulk fuel imports
+  router.get('/import-template', requireAdmin, async (_req, res, next) => {
+    try {
+      const buffer = await buildFuelImportTemplateBuffer(db);
+      res.setHeader(
+        'Content-Type',
+        'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'
+      );
+      res.setHeader(
+        'Content-Disposition',
+        'attachment; filename="Anshul_Drive_Fuel_Import_Template.xlsx"'
+      );
+      res.send(buffer);
+    } catch (err) {
+      next(err);
+    }
+  });
+
+  // AdminAuth: Import fuel records from uploaded .xlsx file
+  router.post(
+    '/import',
+    requireAdmin,
+    excelUpload.single('file'),
+    async (req: AuthenticatedRequest, res, next) => {
+      try {
+        if (!req.file) {
+          throw new AppError(400, 'EXCEL_FILE_REQUIRED', 'Please attach an .xlsx Excel file to import.');
+        }
+
+        const summary = await runInTx((txDb) =>
+          importFuelRecordsFromExcel(txDb, req.file!.buffer, {
+            adminId: req.admin!.sub,
+            adminLabel: req.admin!.username,
+            ipAddress: req.ip ?? null,
+            userAgent: req.get('user-agent') ?? null,
+          })
+        );
+
+        res.status(201).json({
+          success: true,
+          message: `Imported ${summary.importedCount} fuel record(s).`,
+          data: summary,
+        });
       } catch (err) {
         next(err);
       }

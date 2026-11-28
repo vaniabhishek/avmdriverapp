@@ -120,6 +120,107 @@ class VehicleDashboardScreen extends ConsumerWidget {
                     ],
                   ),
                 ),
+              if (data.todayHoliday != null)
+                Container(
+                  margin: const EdgeInsets.only(bottom: 12),
+                  padding: const EdgeInsets.all(14),
+                  decoration: BoxDecoration(
+                    color: AppColors.errorBg,
+                    borderRadius: BorderRadius.circular(12),
+                    border: Border.all(color: AppColors.errorRed, width: 1.5),
+                  ),
+                  child: Row(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      const Icon(Icons.event_busy, color: AppColors.errorRed, size: 26),
+                      const SizedBox(width: 10),
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              s.t('holiday_blocked_today'),
+                              style: const TextStyle(
+                                color: AppColors.errorRed,
+                                fontWeight: FontWeight.w800,
+                                fontSize: 14,
+                              ),
+                            ),
+                            const SizedBox(height: 3),
+                            Text(
+                              '${data.todayHoliday!.localizedTitle(ref.watch(localeProvider))} (${data.todayHoliday!.holidayDateDisplay})'
+                              '${data.todayHoliday!.reason != null && data.todayHoliday!.reason!.isNotEmpty ? ' • ${data.todayHoliday!.reason}' : ''}',
+                              style: const TextStyle(
+                                color: AppColors.darkText,
+                                fontWeight: FontWeight.w700,
+                                fontSize: 13,
+                              ),
+                            ),
+                            const SizedBox(height: 3),
+                            Text(
+                              s.t('holiday_entry_disabled_msg'),
+                              style: const TextStyle(fontSize: 12, color: AppColors.darkText),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              if (data.holidays.isNotEmpty)
+                Container(
+                  margin: const EdgeInsets.only(bottom: 12),
+                  padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+                  decoration: BoxDecoration(
+                    color: AppColors.warningBg,
+                    borderRadius: BorderRadius.circular(10),
+                    border: Border.all(color: AppColors.schoolYellow),
+                  ),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Row(
+                        children: [
+                          const Icon(Icons.calendar_month, size: 16, color: AppColors.warningAmber),
+                          const SizedBox(width: 6),
+                          Text(
+                            s.t('upcoming_holidays'),
+                            style: const TextStyle(
+                              fontWeight: FontWeight.w800,
+                              fontSize: 12,
+                              color: AppColors.warningAmber,
+                            ),
+                          ),
+                        ],
+                      ),
+                      const SizedBox(height: 6),
+                      Wrap(
+                        spacing: 6,
+                        runSpacing: 6,
+                        children: data.holidays.take(6).map((h) {
+                          return Container(
+                            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+                            decoration: BoxDecoration(
+                              color: h.isToday ? AppColors.errorRed : AppColors.surfaceWhite,
+                              borderRadius: BorderRadius.circular(8),
+                              border: Border.all(
+                                color: h.isToday ? AppColors.errorRed : AppColors.warningAmber.withValues(alpha: 0.5),
+                              ),
+                            ),
+                            child: Text(
+                              '${h.holidayDateDisplay} • ${h.localizedTitle(ref.watch(localeProvider))}',
+                              style: TextStyle(
+                                fontSize: 11,
+                                fontWeight: FontWeight.w700,
+                                color: h.isToday ? Colors.white : AppColors.darkText,
+                              ),
+                            ),
+                          );
+                        }).toList(),
+                      ),
+                    ],
+                  ),
+                ),
               Text(
                 s.t('select_vehicle'),
                 style: const TextStyle(
@@ -152,6 +253,8 @@ class VehicleDashboardScreen extends ConsumerWidget {
                     return _VehicleCard(
                       vehicle: vehicle,
                       showHistoryButton: data.rules.allowDriverViewVehicleHistory,
+                      isHolidayBlocked: data.todayHoliday != null,
+                      holidayBadgeText: s.t('holiday_tag'),
                       onTap: () async {
                         await Navigator.of(context).push(
                           MaterialPageRoute<void>(
@@ -159,6 +262,7 @@ class VehicleDashboardScreen extends ConsumerWidget {
                               vehicle: vehicle,
                               drivers: data.drivers,
                               rules: data.rules,
+                              todayHoliday: data.todayHoliday,
                             ),
                           ),
                         );
@@ -234,12 +338,16 @@ class VehicleDashboardScreen extends ConsumerWidget {
 class _VehicleCard extends StatelessWidget {
   final VehicleModel vehicle;
   final bool showHistoryButton;
+  final bool isHolidayBlocked;
+  final String holidayBadgeText;
   final VoidCallback onTap;
   final VoidCallback onHistoryTap;
 
   const _VehicleCard({
     required this.vehicle,
     required this.showHistoryButton,
+    this.isHolidayBlocked = false,
+    this.holidayBadgeText = 'HOLIDAY',
     required this.onTap,
     required this.onHistoryTap,
   });
@@ -255,13 +363,38 @@ class _VehicleCard extends StatelessWidget {
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
             Expanded(
-              child: vehicle.hasPhoto
-                  ? Image.network(
-                      '${ApiClient.currentBaseUrl}/vehicles/${vehicle.id}/photo',
-                      fit: BoxFit.cover,
-                      errorBuilder: (_, __, ___) => _PlaceholderVehicleArt(isBus: isBus),
-                    )
-                  : _PlaceholderVehicleArt(isBus: isBus),
+              child: Stack(
+                fit: StackFit.expand,
+                children: [
+                  vehicle.hasPhoto
+                      ? Image.network(
+                          '${ApiClient.currentBaseUrl}/vehicles/${vehicle.id}/photo',
+                          fit: BoxFit.cover,
+                          errorBuilder: (_, __, ___) => _PlaceholderVehicleArt(isBus: isBus),
+                        )
+                      : _PlaceholderVehicleArt(isBus: isBus),
+                  if (isHolidayBlocked)
+                    Positioned(
+                      top: 6,
+                      right: 6,
+                      child: Container(
+                        padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                        decoration: BoxDecoration(
+                          color: AppColors.errorRed,
+                          borderRadius: BorderRadius.circular(6),
+                        ),
+                        child: Text(
+                          holidayBadgeText,
+                          style: const TextStyle(
+                            color: Colors.white,
+                            fontSize: 9,
+                            fontWeight: FontWeight.w800,
+                          ),
+                        ),
+                      ),
+                    ),
+                ],
+              ),
             ),
             Padding(
               padding: const EdgeInsets.fromLTRB(10, 8, 10, 10),

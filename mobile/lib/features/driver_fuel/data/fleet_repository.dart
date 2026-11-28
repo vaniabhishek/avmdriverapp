@@ -14,12 +14,16 @@ import '../domain/fleet_models.dart';
 class BootstrapData {
   final List<VehicleModel> vehicles;
   final List<DriverModel> drivers;
+  final List<HolidayModel> holidays;
+  final HolidayModel? todayHoliday;
   final DriverRules rules;
   final bool isFromOfflineCache;
 
   const BootstrapData({
     required this.vehicles,
     required this.drivers,
+    this.holidays = const [],
+    this.todayHoliday,
     required this.rules,
     required this.isFromOfflineCache,
   });
@@ -60,12 +64,29 @@ class FleetRepository {
     final drivers = (payload['drivers'] as List<dynamic>? ?? [])
         .map((e) => DriverModel.fromJson(e as Map<String, dynamic>))
         .toList();
+    final holidays = (payload['holidays'] as List<dynamic>? ?? [])
+        .map((e) => HolidayModel.fromJson(e as Map<String, dynamic>))
+        .toList();
+    final nowIst = IstFormatter.nowIst();
+    final todayIso =
+        '${nowIst.year.toString().padLeft(4, '0')}-${nowIst.month.toString().padLeft(2, '0')}-${nowIst.day.toString().padLeft(2, '0')}';
+
+    HolidayModel? todayHoliday = payload['todayHoliday'] is Map<String, dynamic>
+        ? HolidayModel.fromJson(payload['todayHoliday'] as Map<String, dynamic>)
+        : null;
+    todayHoliday ??= holidays.cast<HolidayModel?>().firstWhere(
+          (h) => h?.holidayDate == todayIso,
+          orElse: () => null,
+        );
+
     final rules = DriverRules.fromJson(
       (payload['driverRules'] as Map<String, dynamic>?) ?? const {},
     );
     return BootstrapData(
       vehicles: vehicles,
       drivers: drivers,
+      holidays: holidays,
+      todayHoliday: todayHoliday,
       rules: rules,
       isFromOfflineCache: isOffline,
     );

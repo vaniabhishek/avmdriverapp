@@ -6,6 +6,8 @@ import '../../../core/localization/app_strings.dart';
 import '../../../core/network/api_client.dart';
 import '../../../core/utils/ist_formatter.dart';
 import '../../../core/widgets/school_branding.dart';
+import '../../driver_fuel/data/fleet_repository.dart';
+import '../holidays/admin_holidays_screen.dart';
 import '../notifications/admin_notifications_screen.dart';
 
 class AdminDashboardBody extends ConsumerStatefulWidget {
@@ -72,10 +74,48 @@ class _AdminDashboardBodyState extends ConsumerState<AdminDashboardBody> {
               .cast<Map<String, dynamic>>();
           final flagged = (sections['flaggedTransactions'] as List<dynamic>? ?? [])
               .cast<Map<String, dynamic>>();
+          final bootstrap = ref.watch(bootstrapProvider).valueOrNull;
+          final lang = ref.watch(localeProvider);
 
           return ListView(
             padding: const EdgeInsets.all(16),
             children: [
+              if (bootstrap?.todayHoliday != null || (bootstrap?.holidays.isNotEmpty ?? false))
+                Card(
+                  color: bootstrap?.todayHoliday != null ? AppColors.errorBg : AppColors.warningBg,
+                  margin: const EdgeInsets.only(bottom: 12),
+                  child: ListTile(
+                    onTap: () {
+                      Navigator.of(context).push(
+                        MaterialPageRoute<void>(builder: (_) => const AdminHolidaysScreen()),
+                      );
+                    },
+                    leading: Icon(
+                      Icons.event_busy,
+                      color: bootstrap?.todayHoliday != null ? AppColors.errorRed : AppColors.warningAmber,
+                    ),
+                    title: Text(
+                      bootstrap?.todayHoliday != null
+                          ? '${s.t('holiday_blocked_today')}: ${bootstrap!.todayHoliday!.localizedTitle(lang)}'
+                          : '${s.t('upcoming_holidays')} (${bootstrap?.holidays.length ?? 0})',
+                      style: TextStyle(
+                        fontWeight: FontWeight.w800,
+                        fontSize: 13,
+                        color: bootstrap?.todayHoliday != null ? AppColors.errorRed : AppColors.warningAmber,
+                      ),
+                    ),
+                    subtitle: Text(
+                      (bootstrap?.holidays ?? const [])
+                          .take(3)
+                          .map((h) => '${h.holidayDateDisplay} (${h.localizedTitle(lang)})')
+                          .join(' • '),
+                      maxLines: 2,
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(fontSize: 11),
+                    ),
+                    trailing: const Icon(Icons.chevron_right),
+                  ),
+                ),
               Text(
                 s.t('monthly_fleet_overview'),
                 style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w800),

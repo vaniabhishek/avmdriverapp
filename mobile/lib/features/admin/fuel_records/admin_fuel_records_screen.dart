@@ -1,12 +1,18 @@
+import 'dart:io';
+import 'package:dio/dio.dart';
+import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:intl/intl.dart';
+import 'package:path_provider/path_provider.dart';
+import 'package:share_plus/share_plus.dart';
 import '../../../core/constants/app_colors.dart';
 import '../../../core/localization/app_strings.dart';
 import '../../../core/network/api_client.dart';
 import '../../../core/storage/secure_storage.dart';
 import '../../../core/utils/ist_formatter.dart';
+import '../../driver_fuel/data/fleet_repository.dart';
 
 class AdminFuelRecordsScreen extends ConsumerStatefulWidget {
   const AdminFuelRecordsScreen({super.key});
@@ -59,7 +65,154 @@ class _AdminFuelRecordsScreenState extends ConsumerState<AdminFuelRecordsScreen>
     return (res.data?['data'] as List<dynamic>? ?? []).cast<Map<String, dynamic>>();
   }
 
-  void _reload() => setState(() => _recordsFuture = _fetchRecords());
+  void _reload() {
+    ref.invalidate(bootstrapProvider);
+    setState(() => _recordsFuture = _fetchRecords());
+  }
+
+  Future<void> _downloadImportTemplate(AppStrings s) async {
+    try {
+      final response = await ApiClient.dio.get<List<int>>(
+        '/fuel-records/import-template',
+        options: Options(responseType: ResponseType.bytes),
+      );
+      final bytes = response.data;
+      if (bytes == null || bytes.isEmpty) return;
+
+      final dir = await getTemporaryDirectory();
+      final file = File('${dir.path}/Anshul_Drive_Fuel_Import_Template.xlsx');
+      await file.writeAsBytes(bytes, flush: true);
+
+      await Share.shareXFiles(
+        [XFile(file.path)],
+        subject: 'Anshul – Drive App Excel Import Format',
+      );
+    } catch (e) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text(ApiClient.extractErrorMessage(e)), backgroundColor: AppColors.errorRed),
+      );
+    }
+  }
+
+  Future<void> _importExcelFile(AppStrings s) async {
+    try {
+      final picked = await FilePicker.pickFiles(
+        type: FileType.custom,
+        allowedExtensions: const ['xlsx'],
+        withData: true,
+      );
+      if (picked == null || picked.files.isEmpty) return;
+
+      final file = picked.files.first;
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text(s.t('importing_excel'))),
+      );
+
+      final MultipartFile multipart;
+      if (file.bytes != null) {
+        multipart = MultipartFile.fromBytes(file.bytes!, filename: file.name);
+      } else if (file.path != null) {
+        multipart = await MultipartFile.fromFile(file.path!, filename: file.name);
+      } else {
+        return;
+      }
+
+      final formData = FormData.fromMap({'file': multipart});
+      final res = await ApiClient.dio.post<Map<String, dynamic>>(
+        '/fuel-records/import',
+        data: formData,
+      );
+      final data = (res.data?['data'] as Map<String, dynamic>?) ?? {};
+      final errs = (data['errors'] as List<dynamic>? ?? []).cast<Map<String, dynamic>>();
+
+      if (!mounted) return;
+      _reload();
+
+      await showDialog<void>(
+        context: context,
+        builder: (ctx) => AlertDialog(
+          title: Text(s.t('import_summary_title')),
+          content: SingleChildScrollView(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text('${s.t('rows_imported')}: ${data['importedCount'] ?? 0}'),
+                Text('${s.t('duplicates_skipped')}: ${data['skippedDuplicatesCount'] ?? 0}'),
+                Text('${s.t('flagged_entries')}: ${data['flaggedCount'] ?? 0}'),
+                if (errs.isNotEmpty) ...[
+                  const SizedBox(height: 10),
+                  Text('${s.t('row_errors')}:', style: const TextStyle(fontWeight: FontWeight.w700, color: AppColors.errorRed)),
+                  const SizedBox(height: 4),
+                  ...errs.take(10).map((err) => Text(
+                        'Row ${err['rowNumber']} (${err['vehicleText']}): ${err['reason']}',
+                        style: const TextStyle(fontSize: 12),
+                      )),
+                ],
+              ],
+            ),
+          ),
+          actions: [
+            ElevatedButton(onPressed: () => Navigator.pop(ctx), child: const Text('OK')),
+          ],
+        ),
+      );
+    } catch (e) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text(ApiClient.extractErrorMessage(e)), backgroundColor: AppColors.errorRed),
+      );
+    }
+  }
+
+  void _showExcelImportSheet(AppStrings s) {
+    showModalBottomSheet<void>(
+      context: context,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(18)),
+      ),
+      builder: (ctx) => SafeArea(
+        child: Padding(
+          padding: const EdgeInsets.all(16),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Text(
+                s.t('import_excel'),
+                style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w800),
+              ),
+              const SizedBox(height: 8),
+              const Text(
+                'Columns: Vehicle Name | Fuel Date (YYYY-MM-DD) | Time (HH:MM) | Odometer Reading (km) | Fuel Quantity (L) | Fuel Amount (INR) / Diesel Rate (INR/L) | Remarks',
+                style: TextStyle(fontSize: 12, color: AppColors.mutedText),
+              ),
+              const SizedBox(height: 14),
+              OutlinedButton.icon(
+                onPressed: () {
+                  Navigator.pop(ctx);
+                  _downloadImportTemplate(s);
+                },
+                icon: const Icon(Icons.download_outlined),
+                label: Text(s.t('download_import_format')),
+              ),
+              const SizedBox(height: 10),
+              ElevatedButton.icon(
+                onPressed: () {
+                  Navigator.pop(ctx);
+                  _importExcelFile(s);
+                },
+                icon: const Icon(Icons.upload_file),
+                label: Text(s.t('select_excel_file')),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
 
   Future<void> _showAddHistoricalDialog(AppStrings s) async {
     final vehiclesRes = await ApiClient.dio.get<Map<String, dynamic>>('/vehicles');
@@ -382,6 +535,11 @@ class _AdminFuelRecordsScreenState extends ConsumerState<AdminFuelRecordsScreen>
                       label: Text(s.t('filters_sort')),
                       onPressed: () => _openFilterSheet(s),
                     ),
+                    ActionChip(
+                      avatar: const Icon(Icons.upload_file, size: 18, color: AppColors.primaryBlue),
+                      label: Text(s.t('import_excel')),
+                      onPressed: () => _showExcelImportSheet(s),
+                    ),
                     IconButton(onPressed: _reload, icon: const Icon(Icons.refresh)),
                   ],
                 ),
@@ -402,6 +560,10 @@ class _AdminFuelRecordsScreenState extends ConsumerState<AdminFuelRecordsScreen>
                 if (rows.isEmpty) {
                   return const Center(child: Text('No fuel records match your filters.'));
                 }
+                final holidaySet = {
+                  for (final h in (ref.watch(bootstrapProvider).valueOrNull?.holidays ?? const []))
+                    h.holidayDate: h,
+                };
                 return ListView.separated(
                   padding: const EdgeInsets.all(16),
                   itemCount: rows.length,
@@ -411,8 +573,14 @@ class _AdminFuelRecordsScreenState extends ConsumerState<AdminFuelRecordsScreen>
                     final amount = double.tryParse(row['fuel_amount_inr'].toString()) ?? 0;
                     final flagged = row['is_flagged'] == true;
                     final cancelled = row['record_status'] == 'CANCELLED';
+                    final rowDateIso = (row['fuel_date_ist']?.toString() ?? '').split('T').first;
+                    final isHoliday = holidaySet.containsKey(rowDateIso);
                     return Card(
-                      color: cancelled ? AppColors.backgroundGrey : AppColors.surfaceWhite,
+                      color: cancelled
+                          ? AppColors.backgroundGrey
+                          : isHoliday
+                              ? AppColors.errorBg
+                              : AppColors.surfaceWhite,
                       child: ListTile(
                         onTap: () async {
                           await Navigator.of(context).push(
@@ -433,6 +601,19 @@ class _AdminFuelRecordsScreenState extends ConsumerState<AdminFuelRecordsScreen>
                                 ),
                               ),
                             ),
+                            if (isHoliday)
+                              Container(
+                                margin: const EdgeInsets.only(right: 4),
+                                padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 2),
+                                decoration: BoxDecoration(
+                                  color: AppColors.errorRed,
+                                  borderRadius: BorderRadius.circular(5),
+                                ),
+                                child: Text(
+                                  s.t('holiday_tag'),
+                                  style: const TextStyle(color: Colors.white, fontSize: 9, fontWeight: FontWeight.w800),
+                                ),
+                              ),
                             if (flagged)
                               const Icon(Icons.flag, size: 18, color: AppColors.warningAmber),
                           ],
