@@ -4,6 +4,7 @@ import '../../../core/constants/app_colors.dart';
 import '../../../core/localization/app_strings.dart';
 import '../../../core/network/api_client.dart';
 import '../../../core/utils/ist_formatter.dart';
+import '../../../core/widgets/gap_breakdown_dialog.dart';
 import '../data/fleet_repository.dart';
 import '../domain/fleet_models.dart';
 
@@ -51,7 +52,8 @@ class VehicleHistoryScreen extends ConsumerWidget {
           }
           final holidayDates = {
             for (final h in (ref.watch(bootstrapProvider).valueOrNull?.holidays ?? const []))
-              h.holidayDate: h,
+              if (!h.isWorkingDayOverride && (h.vehicleId == null || h.vehicleId == vehicle.id))
+                h.holidayDate: h,
           };
           return ListView.separated(
             padding: const EdgeInsets.all(16),
@@ -62,11 +64,16 @@ class VehicleHistoryScreen extends ConsumerWidget {
               final amount = double.tryParse(item['fuel_amount_inr'].toString()) ?? 0;
               final km = item['distance_travelled_km'];
               final mileage = item['mileageKmPerLitre'];
+              final gap = item['gapDays'] ?? item['fuel_filling_gap_days'];
+              final breakdown = item['gapBreakdown'] as Map<String, dynamic>?;
               final isoDate = (item['fuel_date_ist']?.toString() ?? '').split('T').first;
               final isHoliday = holidayDates.containsKey(isoDate);
               return Card(
                 color: isHoliday ? AppColors.errorBg : null,
                 child: ListTile(
+                  onTap: breakdown != null
+                      ? () => showGapBreakdownDialog(context, s, breakdown)
+                      : null,
                   title: Row(
                     children: [
                       Expanded(
@@ -91,7 +98,8 @@ class VehicleHistoryScreen extends ConsumerWidget {
                   ),
                   subtitle: Text(
                     '${s.t('current_reading')}: ${item['odometer_km']} km • ${item['fuel_quantity_litres']} L\n'
-                    '${s.t('kilometres')}: ${km != null ? '$km km' : 'N/A'} • ${s.t('mileage')}: ${mileage != null ? '$mileage km/L' : 'N/A'}',
+                    '${s.t('kilometres')}: ${km != null ? '$km km' : 'N/A'} • ${s.t('mileage')}: ${mileage != null ? '$mileage km/L' : 'N/A'}\n'
+                    '${s.t('working_day_gap')}: ${gap != null ? '$gap ${s.t('days_unit')}' : 'N/A'}',
                   ),
                   isThreeLine: true,
                   trailing: Column(

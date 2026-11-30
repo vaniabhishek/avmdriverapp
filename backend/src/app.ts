@@ -94,15 +94,22 @@ export function createApp(deps: AppDependencies): Express {
         deps.db.query<{
           id: string;
           holiday_date: string;
+          day_type: string;
+          holiday_category: string;
+          vehicle_id: string | null;
+          vehicle_name: string | null;
+          block_driver_entry: boolean;
           title: string;
           title_hi: string | null;
           reason: string | null;
         }>(
-          `SELECT id, holiday_date::text AS holiday_date, title, title_hi, reason
-           FROM holidays
-           WHERE is_active = TRUE
-             AND holiday_date >= ($1::date - INTERVAL '7 days')
-           ORDER BY holiday_date ASC`,
+          `SELECT h.id, h.holiday_date::text AS holiday_date, h.day_type, h.holiday_category,
+                  h.vehicle_id, v.vehicle_name, h.block_driver_entry, h.title, h.title_hi, h.reason
+           FROM holidays h
+           LEFT JOIN vehicles v ON v.id = h.vehicle_id
+           WHERE h.is_active = TRUE
+             AND h.holiday_date >= ($1::date - INTERVAL '7 days')
+           ORDER BY h.holiday_date ASC`,
           [serverIstNow.isoDate]
         ),
       ]);
@@ -112,7 +119,14 @@ export function createApp(deps: AppDependencies): Express {
         holidayDateDisplay: h.holiday_date.split('-').reverse().join('-'),
         isToday: h.holiday_date === serverIstNow.isoDate,
       }));
-      const todayHoliday = holidays.find((h) => h.isToday) ?? null;
+      const todayHoliday =
+        holidays.find(
+          (h) =>
+            h.isToday &&
+            h.day_type === 'HOLIDAY' &&
+            h.block_driver_entry &&
+            h.vehicle_id === null
+        ) ?? null;
 
       res.json({
         success: true,
@@ -126,6 +140,7 @@ export function createApp(deps: AppDependencies): Express {
             allowManualFuelDateEdit: settings.allowManualFuelDateEdit,
             allowDriverViewVehicleHistory: settings.allowDriverViewVehicleHistory,
             strictBlockLowerOdometer: settings.strictBlockLowerOdometer,
+            weeklyHolidayWeekdays: settings.weeklyHolidayWeekdays,
           },
           serverTimeIst: serverIstNow,
         },

@@ -12,6 +12,7 @@ import '../../../core/localization/app_strings.dart';
 import '../../../core/network/api_client.dart';
 import '../../../core/storage/secure_storage.dart';
 import '../../../core/utils/ist_formatter.dart';
+import '../../../core/widgets/gap_breakdown_dialog.dart';
 import '../../driver_fuel/data/fleet_repository.dart';
 
 class AdminFuelRecordsScreen extends ConsumerStatefulWidget {
@@ -562,7 +563,7 @@ class _AdminFuelRecordsScreenState extends ConsumerState<AdminFuelRecordsScreen>
                 }
                 final holidaySet = {
                   for (final h in (ref.watch(bootstrapProvider).valueOrNull?.holidays ?? const []))
-                    h.holidayDate: h,
+                    if (!h.isWorkingDayOverride && h.vehicleId == null) h.holidayDate: h,
                 };
                 return ListView.separated(
                   padding: const EdgeInsets.all(16),
@@ -621,7 +622,8 @@ class _AdminFuelRecordsScreenState extends ConsumerState<AdminFuelRecordsScreen>
                         subtitle: Text(
                           '${row['transaction_code']} • ${row['fuelDateDisplay']} ${row['fuelTimeDisplay']}\n'
                           'Odo: ${row['odometer_km']} km • ${row['fuel_quantity_litres']} L'
-                          '${row['mileageKmPerLitre'] != null ? ' • ${row['mileageKmPerLitre']} km/L' : ''}',
+                          '${row['mileageKmPerLitre'] != null ? ' • ${row['mileageKmPerLitre']} km/L' : ''}'
+                          '${row['fuel_filling_gap_days'] != null ? ' • ${s.t('working_day_gap')}: ${row['fuel_filling_gap_days']}' : ''}',
                         ),
                         isThreeLine: true,
                         trailing: Text(
@@ -790,6 +792,8 @@ class _AdminFuelRecordDetailScreenState extends ConsumerState<AdminFuelRecordDet
           final amount = double.tryParse(d['fuel_amount_inr'].toString()) ?? 0;
           final flags = (d['anomalyFlags'] as List<dynamic>? ?? []).cast<Map<String, dynamic>>();
           final audits = (d['auditHistory'] as List<dynamic>? ?? []).cast<Map<String, dynamic>>();
+          final gapDays = d['gapDays'] ?? d['fuel_filling_gap_days'];
+          final gapBreakdown = d['gapBreakdown'] as Map<String, dynamic>?;
 
           return ListView(
             padding: const EdgeInsets.all(16),
@@ -808,6 +812,21 @@ class _AdminFuelRecordDetailScreenState extends ConsumerState<AdminFuelRecordDet
                       Text('${s.t('vehicle')}: ${d['vehicle_name']} (${d['vehicle_category']})'),
                       Text('${s.t('assigned_driver')}: ${d['driver_name']}'),
                       Text('${s.t('date')} & ${s.t('time')}: ${d['fuelDateDisplay']} • ${d['fuelTimeDisplay']}'),
+                      Row(
+                        children: [
+                          Text(
+                            '${s.t('working_day_gap')}: ${gapDays != null ? '$gapDays ${s.t('days_unit')}' : 'N/A'}',
+                          ),
+                          if (gapBreakdown != null)
+                            IconButton(
+                              visualDensity: VisualDensity.compact,
+                              padding: const EdgeInsets.only(left: 4),
+                              constraints: const BoxConstraints(),
+                              icon: const Icon(Icons.info_outline, size: 17, color: AppColors.primaryBlue),
+                              onPressed: () => showGapBreakdownDialog(context, s, gapBreakdown),
+                            ),
+                        ],
+                      ),
                       Text('${s.t('current_reading')}: ${d['odometer_km']} km (${s.t('previous_reading')}: ${d['previous_odometer_km'] ?? 'N/A'})'),
                       Text('${s.t('kilometres')}: ${d['distance_travelled_km'] != null ? '${d['distance_travelled_km']} km' : 'N/A'}'),
                       Text('${s.t('mileage')}: ${d['mileageKmPerLitre'] != null ? '${d['mileageKmPerLitre']} km/L' : 'N/A'}'),

@@ -111,15 +111,19 @@ class DriverRules {
   final bool allowManualFuelDateEdit;
   final bool allowDriverViewVehicleHistory;
   final bool strictBlockLowerOdometer;
+  final List<int> weeklyHolidayWeekdays;
 
   const DriverRules({
     this.allowDriverOverrideOnFuelEntry = true,
     this.allowManualFuelDateEdit = false,
     this.allowDriverViewVehicleHistory = true,
     this.strictBlockLowerOdometer = true,
+    this.weeklyHolidayWeekdays = const [0],
   });
 
   factory DriverRules.fromJson(Map<String, dynamic> json) {
+    final rawWeekly = json['weeklyHolidayWeekdays'] as List<dynamic>?;
+    final weekly = rawWeekly?.map((e) => (e as num).toInt()).toList() ?? const [0];
     return DriverRules(
       allowDriverOverrideOnFuelEntry:
           json['allowDriverOverrideOnFuelEntry'] as bool? ?? true,
@@ -127,6 +131,7 @@ class DriverRules {
       allowDriverViewVehicleHistory:
           json['allowDriverViewVehicleHistory'] as bool? ?? true,
       strictBlockLowerOdometer: json['strictBlockLowerOdometer'] as bool? ?? true,
+      weeklyHolidayWeekdays: weekly,
     );
   }
 }
@@ -135,6 +140,11 @@ class HolidayModel {
   final String id;
   final String holidayDate; // YYYY-MM-DD
   final String holidayDateDisplay; // DD-MM-YYYY
+  final String dayType; // 'HOLIDAY' | 'WORKING_DAY'
+  final String holidayCategory;
+  final String? vehicleId;
+  final String? vehicleName;
+  final bool blockDriverEntry;
   final String title;
   final String? titleHi;
   final String? reason;
@@ -144,11 +154,18 @@ class HolidayModel {
     required this.id,
     required this.holidayDate,
     required this.holidayDateDisplay,
+    this.dayType = 'HOLIDAY',
+    this.holidayCategory = 'SPECIAL',
+    this.vehicleId,
+    this.vehicleName,
+    this.blockDriverEntry = true,
     required this.title,
     this.titleHi,
     this.reason,
     this.isToday = false,
   });
+
+  bool get isWorkingDayOverride => dayType == 'WORKING_DAY';
 
   String localizedTitle(String langCode) {
     if (langCode == 'hi' && titleHi != null && titleHi!.trim().isNotEmpty) {
@@ -167,6 +184,11 @@ class HolidayModel {
       id: json['id'] as String? ?? rawDate,
       holidayDate: rawDate,
       holidayDateDisplay: display,
+      dayType: json['day_type'] as String? ?? 'HOLIDAY',
+      holidayCategory: json['holiday_category'] as String? ?? 'SPECIAL',
+      vehicleId: json['vehicle_id'] as String?,
+      vehicleName: json['vehicle_name'] as String?,
+      blockDriverEntry: json['block_driver_entry'] as bool? ?? true,
       title: json['title'] as String? ?? 'Holiday',
       titleHi: json['title_hi'] as String?,
       reason: json['reason'] as String?,

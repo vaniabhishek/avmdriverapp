@@ -5,6 +5,7 @@ import { createRequireAdminAuth, type AuthenticatedRequest } from '../../middlew
 import { validateBody } from '../../middleware/validate.middleware.js';
 import { AppError } from '../../shared/types/api.js';
 import { writeAuditLog } from '../audit-logs/audit.service.js';
+import { recalculateAllVehiclesChains } from '../fuel-records/fuelCalculation.service.js';
 
 export interface AnomalyThresholds {
   maxLitresPerEntry: number;
@@ -25,6 +26,7 @@ export interface AppSettingsSnapshot {
   allowManualFuelDateEdit: boolean;
   allowDriverViewVehicleHistory: boolean;
   strictBlockLowerOdometer: boolean;
+  weeklyHolidayWeekdays: number[];
   anomalyThresholds: AnomalyThresholds;
 }
 
@@ -49,11 +51,17 @@ export async function loadAppSettings(db: DbClient): Promise<AppSettingsSnapshot
   const map = new Map(result.rows.map((r) => [r.setting_key, r.setting_value]));
   const rawThresholds = (map.get('anomaly_thresholds') ?? {}) as Partial<AnomalyThresholds>;
 
+  const rawWeekly = map.get('weekly_holiday_weekdays');
+  const weeklyHolidayWeekdays = Array.isArray(rawWeekly)
+    ? rawWeekly.map((n) => Number(n)).filter((n) => Number.isInteger(n) && n >= 0 && n <= 6)
+    : [0];
+
   return {
     allowDriverOverrideOnFuelEntry: Boolean(map.get('allow_driver_override_on_fuel_entry') ?? true),
     allowManualFuelDateEdit: Boolean(map.get('allow_manual_fuel_date_edit') ?? false),
     allowDriverViewVehicleHistory: Boolean(map.get('allow_driver_view_vehicle_history') ?? true),
     strictBlockLowerOdometer: Boolean(map.get('strict_block_lower_odometer') ?? true),
+    weeklyHolidayWeekdays,
     anomalyThresholds: { ...DEFAULT_ANOMALY_THRESHOLDS, ...rawThresholds },
   };
 }
@@ -63,6 +71,7 @@ const patchSettingsSchema = z.object({
   allow_manual_fuel_date_edit: z.boolean().optional(),
   allow_driver_view_vehicle_history: z.boolean().optional(),
   strict_block_lower_odometer: z.boolean().optional(),
+  weekly_holiday_weekdays: z.array(z.number().int().min(0).max(6)).optional(),
   anomaly_thresholds: z
     .object({
       maxLitresPerEntry: z.number().positive(),
@@ -148,6 +157,9 @@ export function createSettingsRouter(db: DbClient): Router {
       });
 
       const snapshot = await loadAppSettings(db);
+      if (updates.weekly_holiday_weekdays !== undefined) {
+        await recalculateAllVehiclesChains(db);
+      }
       res.json({ success: true, message: 'Settings updated.', data: snapshot });
     } catch (err) {
       next(err);

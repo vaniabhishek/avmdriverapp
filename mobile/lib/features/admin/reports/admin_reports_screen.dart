@@ -10,6 +10,7 @@ import '../../../core/constants/app_colors.dart';
 import '../../../core/localization/app_strings.dart';
 import '../../../core/network/api_client.dart';
 import '../../../core/utils/ist_formatter.dart';
+import '../../../core/widgets/gap_breakdown_dialog.dart';
 import '../../../core/widgets/school_branding.dart';
 
 class AdminReportsScreen extends ConsumerStatefulWidget {
@@ -465,7 +466,7 @@ class _AdminReportsScreenState extends ConsumerState<AdminReportsScreen> {
                     columns: [
                       const DataColumn(label: Text('S.No.')),
                       DataColumn(label: Text(s.t('date'))),
-                      const DataColumn(label: Text('Gap (Days)')),
+                      DataColumn(label: Text(s.t('working_day_gap'))),
                       DataColumn(label: Text(s.t('previous_reading'))),
                       DataColumn(label: Text(s.t('current_reading'))),
                       DataColumn(label: Text(s.t('kilometres'))),
@@ -475,6 +476,7 @@ class _AdminReportsScreenState extends ConsumerState<AdminReportsScreen> {
                     ],
                     rows: rows.map((r) {
                       final flagged = r['isFlagged'] == true;
+                      final breakdown = r['gapBreakdown'] as Map<String, dynamic>?;
                       return DataRow(
                         color: flagged
                             ? WidgetStateProperty.all(AppColors.warningBg.withValues(alpha: 0.45))
@@ -482,11 +484,32 @@ class _AdminReportsScreenState extends ConsumerState<AdminReportsScreen> {
                         cells: [
                           DataCell(Text('${r['sNo']}')),
                           DataCell(Text('${r['dateDisplay']}')),
-                          DataCell(Text(r['gapDays'] != null ? '${r['gapDays']}' : 'N/A')),
+                          DataCell(
+                            r['gapDays'] != null && breakdown != null
+                                ? InkWell(
+                                    onTap: () => showGapBreakdownDialog(context, s, breakdown),
+                                    child: Row(
+                                      mainAxisSize: MainAxisSize.min,
+                                      children: [
+                                        Text(
+                                          '${r['gapDays']}',
+                                          style: const TextStyle(
+                                            color: AppColors.primaryBlue,
+                                            fontWeight: FontWeight.w800,
+                                            decoration: TextDecoration.underline,
+                                          ),
+                                        ),
+                                        const SizedBox(width: 4),
+                                        const Icon(Icons.info_outline, size: 15, color: AppColors.primaryBlue),
+                                      ],
+                                    ),
+                                  )
+                                : Text(r['gapDays'] != null ? '${r['gapDays']}' : 'N/A'),
+                          ),
                           DataCell(Text(r['previousReadingKm'] != null ? '${r['previousReadingKm']}' : 'N/A')),
                           DataCell(Text('${r['currentReadingKm']}')),
                           DataCell(Text(r['kilometres'] != null ? '${r['kilometres']}' : 'N/A')),
-                          DataCell(Text((r['fuelLitres'] as num).toStringAsFixed(2))),
+                          DataCell(Text('${(r['fuelLitres'] as num).toStringAsFixed(2)}')),
                           DataCell(Text(
                             r['averageKmPerLitre'] != null
                                 ? (r['averageKmPerLitre'] as num).toStringAsFixed(2)
@@ -529,7 +552,7 @@ class _AdminReportsScreenState extends ConsumerState<AdminReportsScreen> {
                       cells: [
                         DataCell(Text('${r['sNo']}')),
                         DataCell(Text('${r['vehicleName']}')),
-                        DataCell(Text((r['totalLitres'] as num).toStringAsFixed(2))),
+                        DataCell(Text('${(r['totalLitres'] as num).toStringAsFixed(2)}')),
                         DataCell(Text(IstFormatter.formatInr((r['totalAmountInr'] as num?) ?? 0))),
                       ],
                     ),

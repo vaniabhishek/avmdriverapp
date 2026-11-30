@@ -18,6 +18,7 @@ class AdminHolidaysScreen extends ConsumerStatefulWidget {
 class _AdminHolidaysScreenState extends ConsumerState<AdminHolidaysScreen> {
   late DateTime _focusedMonth;
   late Future<List<HolidayModel>> _holidaysFuture;
+  List<int> _weeklyOffWeekdays = const [0];
 
   @override
   void initState() {
@@ -29,6 +30,11 @@ class _AdminHolidaysScreenState extends ConsumerState<AdminHolidaysScreen> {
 
   Future<List<HolidayModel>> _fetchHolidays() async {
     final res = await ApiClient.dio.get<Map<String, dynamic>>('/holidays');
+    final meta = res.data?['meta'] as Map<String, dynamic>?;
+    final rawWeekly = meta?['weeklyHolidayWeekdays'] as List<dynamic>?;
+    if (rawWeekly != null) {
+      _weeklyOffWeekdays = rawWeekly.map((e) => (e as num).toInt()).toList();
+    }
     final raw = (res.data?['data'] as List<dynamic>? ?? []).cast<Map<String, dynamic>>();
     return raw.map(HolidayModel.fromJson).toList();
   }
@@ -38,10 +44,82 @@ class _AdminHolidaysScreenState extends ConsumerState<AdminHolidaysScreen> {
     setState(() => _holidaysFuture = _fetchHolidays());
   }
 
-  Future<void> _showBlockHolidayDialog(AppStrings s, {DateTime? initialDate}) async {
+  Future<void> _showWeeklyOffConfigDialog(AppStrings s) async {
+    final selected = Set<int>.from(_weeklyOffWeekdays);
+    const weekdayNames = [
+      'Sunday',
+      'Monday',
+      'Tuesday',
+      'Wednesday',
+      'Thursday',
+      'Friday',
+      'Saturday',
+    ];
+
+    final saved = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setDlgState) => AlertDialog(
+          title: const Text('Recurring Weekly Off Days'),
+          content: SingleChildScrollView(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Text(s.t('weekly_off_note'), style: const TextStyle(fontSize: 12, color: AppColors.mutedText)),
+                const SizedBox(height: 8),
+                ...List.generate(7, (idx) {
+                  return CheckboxListTile(
+                    dense: true,
+                    value: selected.contains(idx),
+                    title: Text(weekdayNames[idx]),
+                    onChanged: (checked) {
+                      setDlgState(() {
+                        if (checked == true) {
+                          selected.add(idx);
+                        } else {
+                          selected.remove(idx);
+                        }
+                      });
+                    },
+                  );
+                }),
+              ],
+            ),
+          ),
+          actions: [
+            TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Cancel')),
+            ElevatedButton(
+              onPressed: () async {
+                final list = selected.toList()..sort();
+                await ApiClient.dio.patch<void>('/settings', data: {
+                  'weekly_holiday_weekdays': list,
+                });
+                if (ctx.mounted) Navigator.pop(ctx, true);
+              },
+              child: const Text('Save & Sync Gaps'),
+            ),
+          ],
+        ),
+      ),
+    );
+    if (saved == true && mounted) _reload();
+  }
+
+  Future<void> _showBlockHolidayDialog(
+    AppStrings s, {
+    DateTime? initialDate,
+    String initialDayType = 'HOLIDAY',
+  }) async {
+    final vehicles = ref.read(bootstrapProvider).valueOrNull?.vehicles ?? const <VehicleModel>[];
     DateTime fromDate = initialDate ?? IstFormatter.nowIst();
     DateTime toDate = fromDate;
-    final titleCtrl = TextEditingController();
+    String dayType = initialDayType;
+    String category = initialDayType == 'WORKING_DAY' ? 'WEEKLY_OVERRIDE' : 'SPECIAL';
+    String? selectedVehicleId;
+    bool blockDriverEntry = initialDayType == 'HOLIDAY';
+    final titleCtrl = TextEditingController(
+      text: initialDayType == 'WORKING_DAY' ? 'Sunday / Holiday Working Day' : '',
+    );
     final titleHiCtrl = TextEditingController();
     final reasonCtrl = TextEditingController();
     bool saving = false;
@@ -50,11 +128,34 @@ class _AdminHolidaysScreenState extends ConsumerState<AdminHolidaysScreen> {
       context: context,
       builder: (ctx) => StatefulBuilder(
         builder: (ctx, setDlgState) => AlertDialog(
-          title: Text(s.t('block_holiday')),
+          title: Text(dayType == 'WORKING_DAY' ? s.t('mark_working_day') : s.t('block_holiday')),
           content: SingleChildScrollView(
             child: Column(
               mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
+                SegmentedButton<String>(
+                  segments: [
+                    ButtonSegment(value: 'HOLIDAY', label: Text(s.t('mark_holiday'), style: const TextStyle(fontSize: 11))),
+                    ButtonSegment(value: 'WORKING_DAY', label: Text(s.t('mark_working_day'), style: const TextStyle(fontSize: 11))),
+                  ],
+                  selected: {dayType},
+                  onSelectionChanged: saving
+                      ? null
+                      : (sel) {
+                          setDlgState(() {
+                            dayType = sel.first;
+                            if (dayType == 'WORKING_DAY') {
+                              blockDriverEntry = false;
+                              category = 'WEEKLY_OVERRIDE';
+                            } else {
+                              blockDriverEntry = true;
+                              if (category == 'WEEKLY_OVERRIDE') category = 'SPECIAL';
+                            }
+                          });
+                        },
+                ),
+                const SizedBox(height: 10),
                 OutlinedButton.icon(
                   icon: const Icon(Icons.calendar_today, size: 18),
                   onPressed: saving
@@ -85,18 +186,46 @@ class _AdminHolidaysScreenState extends ConsumerState<AdminHolidaysScreen> {
                             context: ctx,
                             initialDate: toDate.isBefore(fromDate) ? fromDate : toDate,
                             firstDate: fromDate,
-                            lastDate: fromDate.add(const Duration(days: 30)),
+                            lastDate: fromDate.add(const Duration(days: 60)),
                           );
                           if (picked != null) setDlgState(() => toDate = picked);
                         },
                   label: Text('${s.t('to_date')}: ${IstFormatter.formatDate(toDate)}'),
                 ),
                 const SizedBox(height: 10),
+                DropdownButtonFormField<String>(
+                  initialValue: category,
+                  decoration: InputDecoration(labelText: s.t('holiday_category_label')),
+                  items: const [
+                    DropdownMenuItem(value: 'FESTIVAL', child: Text('Festival Holiday')),
+                    DropdownMenuItem(value: 'GOVERNMENT', child: Text('Government Holiday')),
+                    DropdownMenuItem(value: 'VACATION', child: Text('School / Summer / Winter Vacation')),
+                    DropdownMenuItem(value: 'SPECIAL', child: Text('Special School Holiday')),
+                    DropdownMenuItem(value: 'WEEKLY_OVERRIDE', child: Text('Sunday / Weekly Working Override')),
+                    DropdownMenuItem(value: 'OTHER', child: Text('Other')),
+                  ],
+                  onChanged: (v) {
+                    if (v != null) setDlgState(() => category = v);
+                  },
+                ),
+                const SizedBox(height: 10),
+                DropdownButtonFormField<String?>(
+                  initialValue: selectedVehicleId,
+                  decoration: InputDecoration(labelText: s.t('applies_to_label')),
+                  items: [
+                    DropdownMenuItem(value: null, child: Text(s.t('all_vehicles_label'))),
+                    ...vehicles.map(
+                      (v) => DropdownMenuItem(value: v.id, child: Text(v.vehicleName)),
+                    ),
+                  ],
+                  onChanged: (v) => setDlgState(() => selectedVehicleId = v),
+                ),
+                const SizedBox(height: 10),
                 TextField(
                   controller: titleCtrl,
                   decoration: InputDecoration(
                     labelText: s.t('holiday_title_label'),
-                    hintText: 'e.g. Republic Day / Diwali',
+                    hintText: 'e.g. Diwali / Winter Vacation / Working Sunday',
                   ),
                 ),
                 const SizedBox(height: 8),
@@ -104,7 +233,7 @@ class _AdminHolidaysScreenState extends ConsumerState<AdminHolidaysScreen> {
                   controller: titleHiCtrl,
                   decoration: InputDecoration(
                     labelText: s.t('holiday_title_hi_label'),
-                    hintText: 'उदा. गणतंत्र दिवस / दीपावली',
+                    hintText: 'उदा. दीपावली / शीतकालीन अवकाश',
                   ),
                 ),
                 const SizedBox(height: 8),
@@ -113,6 +242,15 @@ class _AdminHolidaysScreenState extends ConsumerState<AdminHolidaysScreen> {
                   maxLines: 2,
                   decoration: InputDecoration(labelText: s.t('holiday_reason_label')),
                 ),
+                if (dayType == 'HOLIDAY') ...[
+                  const SizedBox(height: 6),
+                  SwitchListTile(
+                    contentPadding: EdgeInsets.zero,
+                    value: blockDriverEntry,
+                    title: Text(s.t('block_driver_entry_label'), style: const TextStyle(fontSize: 12)),
+                    onChanged: (val) => setDlgState(() => blockDriverEntry = val),
+                  ),
+                ],
               ],
             ),
           ),
@@ -129,17 +267,17 @@ class _AdminHolidaysScreenState extends ConsumerState<AdminHolidaysScreen> {
                       if (title.length < 2) return;
                       setDlgState(() => saving = true);
                       try {
-                        DateTime cursor = DateTime(fromDate.year, fromDate.month, fromDate.day);
-                        final end = DateTime(toDate.year, toDate.month, toDate.day);
-                        while (!cursor.isAfter(end)) {
-                          await ApiClient.dio.post<void>('/holidays', data: {
-                            'holidayDate': DateFormat('yyyy-MM-dd').format(cursor),
-                            'title': title,
-                            if (titleHiCtrl.text.trim().isNotEmpty) 'titleHi': titleHiCtrl.text.trim(),
-                            if (reasonCtrl.text.trim().isNotEmpty) 'reason': reasonCtrl.text.trim(),
-                          });
-                          cursor = cursor.add(const Duration(days: 1));
-                        }
+                        await ApiClient.dio.post<void>('/holidays', data: {
+                          'holidayDate': DateFormat('yyyy-MM-dd').format(fromDate),
+                          'endDate': DateFormat('yyyy-MM-dd').format(toDate),
+                          'dayType': dayType,
+                          'holidayCategory': category,
+                          'vehicleId': selectedVehicleId,
+                          'blockDriverEntry': blockDriverEntry,
+                          'title': title,
+                          if (titleHiCtrl.text.trim().isNotEmpty) 'titleHi': titleHiCtrl.text.trim(),
+                          if (reasonCtrl.text.trim().isNotEmpty) 'reason': reasonCtrl.text.trim(),
+                        });
                         if (ctx.mounted) Navigator.pop(ctx, true);
                       } catch (e) {
                         setDlgState(() => saving = false);
@@ -159,7 +297,7 @@ class _AdminHolidaysScreenState extends ConsumerState<AdminHolidaysScreen> {
                       height: 16,
                       child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white),
                     )
-                  : Text(s.t('block_holiday')),
+                  : const Text('Save & Sync Gaps'),
             ),
           ],
         ),
@@ -169,23 +307,32 @@ class _AdminHolidaysScreenState extends ConsumerState<AdminHolidaysScreen> {
     if (saved == true && mounted) {
       _reload();
       ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text('${s.t('block_holiday')}: OK'), backgroundColor: AppColors.successGreen),
+        const SnackBar(content: Text('Calendar updated & vehicle gaps synchronized.'), backgroundColor: AppColors.successGreen),
       );
     }
+  }
+
+  Future<void> _toggleDayType(HolidayModel entry) async {
+    final nextType = entry.isWorkingDayOverride ? 'HOLIDAY' : 'WORKING_DAY';
+    await ApiClient.dio.patch<void>('/holidays/${entry.id}', data: {
+      'dayType': nextType,
+      'blockDriverEntry': nextType == 'HOLIDAY',
+    });
+    if (mounted) _reload();
   }
 
   Future<void> _unblockHoliday(HolidayModel holiday, String lang) async {
     final confirm = await showDialog<bool>(
       context: context,
       builder: (ctx) => AlertDialog(
-        title: const Text('Unblock Holiday?'),
+        title: const Text('Remove Calendar Entry?'),
         content: Text('${holiday.localizedTitle(lang)} (${holiday.holidayDateDisplay})'),
         actions: [
           TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Cancel')),
           ElevatedButton(
             style: ElevatedButton.styleFrom(backgroundColor: AppColors.errorRed),
             onPressed: () => Navigator.pop(ctx, true),
-            child: const Text('Unblock'),
+            child: const Text('Remove'),
           ),
         ],
       ),
@@ -204,12 +351,19 @@ class _AdminHolidaysScreenState extends ConsumerState<AdminHolidaysScreen> {
     return Scaffold(
       appBar: AppBar(
         title: Text(s.t('holiday_management')),
-        actions: const [GlobalLanguageToggle()],
+        actions: [
+          IconButton(
+            tooltip: 'Weekly Off Settings',
+            onPressed: () => _showWeeklyOffConfigDialog(s),
+            icon: const Icon(Icons.settings_outlined),
+          ),
+          const GlobalLanguageToggle(),
+        ],
       ),
       floatingActionButton: FloatingActionButton.extended(
         backgroundColor: AppColors.primaryBlue,
         onPressed: () => _showBlockHolidayDialog(s),
-        icon: const Icon(Icons.event_busy, color: Colors.white),
+        icon: const Icon(Icons.event_note, color: Colors.white),
         label: Text(s.t('block_holiday'), style: const TextStyle(color: Colors.white)),
       ),
       body: FutureBuilder<List<HolidayModel>>(
@@ -235,13 +389,14 @@ class _AdminHolidaysScreenState extends ConsumerState<AdminHolidaysScreen> {
           }
 
           final holidays = snapshot.data ?? [];
-          final holidayByIso = <String, HolidayModel>{
-            for (final h in holidays) h.holidayDate: h,
-          };
+          final holidayByIso = <String, List<HolidayModel>>{};
+          for (final h in holidays) {
+            holidayByIso.putIfAbsent(h.holidayDate, () => []).add(h);
+          }
 
           final daysInMonth = DateUtils.getDaysInMonth(_focusedMonth.year, _focusedMonth.month);
-          final firstWeekday = DateTime(_focusedMonth.year, _focusedMonth.month, 1).weekday; // 1=Mon..7=Sun
-          final leadingBlanks = firstWeekday % 7; // Sun=0, Mon=1..Sat=6
+          final firstWeekday = DateTime(_focusedMonth.year, _focusedMonth.month, 1).weekday;
+          final leadingBlanks = firstWeekday % 7;
           final totalCells = leadingBlanks + daysInMonth;
 
           return RefreshIndicator(
@@ -249,6 +404,19 @@ class _AdminHolidaysScreenState extends ConsumerState<AdminHolidaysScreen> {
             child: ListView(
               padding: const EdgeInsets.fromLTRB(16, 16, 16, 90),
               children: [
+                Container(
+                  margin: const EdgeInsets.only(bottom: 10),
+                  padding: const EdgeInsets.all(10),
+                  decoration: BoxDecoration(
+                    color: AppColors.primaryBlue.withValues(alpha: 0.06),
+                    borderRadius: BorderRadius.circular(10),
+                    border: Border.all(color: AppColors.primaryBlue.withValues(alpha: 0.25)),
+                  ),
+                  child: Text(
+                    s.t('weekly_off_note'),
+                    style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: AppColors.darkText),
+                  ),
+                ),
                 Card(
                   child: Padding(
                     padding: const EdgeInsets.all(14),
@@ -310,32 +478,50 @@ class _AdminHolidaysScreenState extends ConsumerState<AdminHolidaysScreen> {
                             final dayNum = idx - leadingBlanks + 1;
                             final cellDate = DateTime(_focusedMonth.year, _focusedMonth.month, dayNum);
                             final iso = DateFormat('yyyy-MM-dd').format(cellDate);
-                            final holiday = holidayByIso[iso];
+                            final dayEntries = holidayByIso[iso] ?? const [];
+                            final globalWorking = dayEntries.any((e) => e.vehicleId == null && e.isWorkingDayOverride);
+                            final hasHoliday = dayEntries.any((e) => !e.isWorkingDayOverride);
+                            final hasWorking = globalWorking || dayEntries.any((e) => e.isWorkingDayOverride);
+                            final isWeeklyOff = _weeklyOffWeekdays.contains(cellDate.weekday % 7);
                             final isToday = iso == todayIso;
+
+                            Color bg = Colors.transparent;
+                            Color textColor = AppColors.darkText;
+                            if (globalWorking) {
+                              bg = AppColors.successGreen;
+                              textColor = Colors.white;
+                            } else if (hasHoliday) {
+                              bg = AppColors.errorRed;
+                              textColor = Colors.white;
+                            } else if (hasWorking) {
+                              bg = AppColors.successBg;
+                            } else if (isWeeklyOff) {
+                              bg = AppColors.backgroundGrey;
+                            } else if (isToday) {
+                              bg = AppColors.schoolYellow.withValues(alpha: 0.25);
+                            }
 
                             return InkWell(
                               borderRadius: BorderRadius.circular(8),
                               onTap: () {
-                                if (holiday != null) {
-                                  _unblockHoliday(holiday, lang);
-                                } else {
-                                  _showBlockHolidayDialog(s, initialDate: cellDate);
-                                }
+                                _showBlockHolidayDialog(
+                                  s,
+                                  initialDate: cellDate,
+                                  initialDayType: isWeeklyOff && !hasWorking ? 'WORKING_DAY' : 'HOLIDAY',
+                                );
                               },
                               child: Container(
                                 decoration: BoxDecoration(
-                                  color: holiday != null
-                                      ? AppColors.errorRed
-                                      : isToday
-                                          ? AppColors.schoolYellow.withValues(alpha: 0.25)
-                                          : Colors.transparent,
+                                  color: bg,
                                   borderRadius: BorderRadius.circular(8),
                                   border: Border.all(
                                     color: isToday
                                         ? AppColors.primaryBlue
-                                        : holiday != null
+                                        : hasHoliday
                                             ? AppColors.errorRed
-                                            : AppColors.borderGrey,
+                                            : globalWorking
+                                                ? AppColors.successGreen
+                                                : AppColors.borderGrey,
                                     width: isToday ? 1.8 : 1,
                                   ),
                                 ),
@@ -344,8 +530,8 @@ class _AdminHolidaysScreenState extends ConsumerState<AdminHolidaysScreen> {
                                     '$dayNum',
                                     style: TextStyle(
                                       fontSize: 13,
-                                      fontWeight: holiday != null || isToday ? FontWeight.w800 : FontWeight.w500,
-                                      color: holiday != null ? Colors.white : AppColors.darkText,
+                                      fontWeight: hasHoliday || hasWorking || isToday ? FontWeight.w800 : FontWeight.w500,
+                                      color: textColor,
                                     ),
                                   ),
                                 ),
@@ -372,49 +558,73 @@ class _AdminHolidaysScreenState extends ConsumerState<AdminHolidaysScreen> {
                   )
                 else
                   ...holidays.map(
-                    (h) => Card(
-                      color: h.holidayDate == todayIso ? AppColors.errorBg : AppColors.surfaceWhite,
-                      margin: const EdgeInsets.only(bottom: 8),
-                      child: ListTile(
-                        leading: const CircleAvatar(
-                          backgroundColor: AppColors.errorBg,
-                          child: Icon(Icons.event_busy, color: AppColors.errorRed),
-                        ),
-                        title: Row(
-                          children: [
-                            Expanded(
-                              child: Text(
-                                h.localizedTitle(lang),
-                                style: const TextStyle(fontWeight: FontWeight.w800),
-                              ),
+                    (h) {
+                      final isWorking = h.isWorkingDayOverride;
+                      final badgeColor = isWorking ? AppColors.successGreen : AppColors.errorRed;
+                      return Card(
+                        color: h.holidayDate == todayIso && !isWorking
+                            ? AppColors.errorBg
+                            : isWorking
+                                ? AppColors.successBg.withValues(alpha: 0.45)
+                                : AppColors.surfaceWhite,
+                        margin: const EdgeInsets.only(bottom: 8),
+                        child: ListTile(
+                          leading: CircleAvatar(
+                            backgroundColor: isWorking ? AppColors.successBg : AppColors.errorBg,
+                            child: Icon(
+                              isWorking ? Icons.check_circle_outline : Icons.event_busy,
+                              color: badgeColor,
                             ),
-                            Container(
-                              padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
-                              decoration: BoxDecoration(
-                                color: AppColors.errorRed,
-                                borderRadius: BorderRadius.circular(6),
-                              ),
-                              child: Text(
-                                s.t('holiday_tag'),
-                                style: const TextStyle(
-                                  color: Colors.white,
-                                  fontSize: 10,
-                                  fontWeight: FontWeight.w800,
+                          ),
+                          title: Row(
+                            children: [
+                              Expanded(
+                                child: Text(
+                                  h.localizedTitle(lang),
+                                  style: const TextStyle(fontWeight: FontWeight.w800),
                                 ),
                               ),
-                            ),
-                          ],
+                              Container(
+                                padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                                decoration: BoxDecoration(
+                                  color: badgeColor,
+                                  borderRadius: BorderRadius.circular(6),
+                                ),
+                                child: Text(
+                                  isWorking ? s.t('working_day_tag') : s.t('holiday_tag'),
+                                  style: const TextStyle(
+                                    color: Colors.white,
+                                    fontSize: 9,
+                                    fontWeight: FontWeight.w800,
+                                  ),
+                                ),
+                              ),
+                            ],
+                          ),
+                          subtitle: Text(
+                            '${h.holidayDateDisplay} • ${h.holidayCategory}'
+                            '${h.vehicleName != null ? ' • ${h.vehicleName}' : ''}'
+                            '${h.reason != null && h.reason!.isNotEmpty ? '\n${h.reason}' : ''}',
+                          ),
+                          isThreeLine: h.reason != null && h.reason!.isNotEmpty,
+                          trailing: Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              IconButton(
+                                tooltip: isWorking ? 'Switch to Holiday' : 'Switch to Working Day',
+                                icon: Icon(Icons.swap_horiz, color: AppColors.primaryBlue),
+                                onPressed: () => _toggleDayType(h),
+                              ),
+                              IconButton(
+                                tooltip: s.t('unblock_holiday'),
+                                icon: const Icon(Icons.delete_outline, color: AppColors.errorRed),
+                                onPressed: () => _unblockHoliday(h, lang),
+                              ),
+                            ],
+                          ),
                         ),
-                        subtitle: Text(
-                          '${h.holidayDateDisplay}${h.reason != null && h.reason!.isNotEmpty ? ' • ${h.reason}' : ''}',
-                        ),
-                        trailing: IconButton(
-                          tooltip: s.t('unblock_holiday'),
-                          icon: const Icon(Icons.delete_outline, color: AppColors.errorRed),
-                          onPressed: () => _unblockHoliday(h, lang),
-                        ),
-                      ),
-                    ),
+                      );
+                    },
                   ),
               ],
             ),

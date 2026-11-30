@@ -39,6 +39,7 @@ export interface FuelNotificationPayload {
   odometerKm: number;
   distanceTravelledKm: number | null;
   mileageKmPerLitre: number | null;
+  workingDayGapDays?: number | null;
   isFlagged: boolean;
   flagLabels: string[];
 }
@@ -52,6 +53,14 @@ export function formatNotificationMessage(
     payload.distanceTravelledKm !== null ? `${payload.distanceTravelledKm.toLocaleString('en-IN')} km` : 'N/A';
   const mileageText =
     payload.mileageKmPerLitre !== null ? `${payload.mileageKmPerLitre.toFixed(2)} km/L` : 'N/A';
+  const gapEn =
+    payload.workingDayGapDays !== undefined && payload.workingDayGapDays !== null
+      ? ` | Working Gap: ${payload.workingDayGapDays} Days`
+      : '';
+  const gapHi =
+    payload.workingDayGapDays !== undefined && payload.workingDayGapDays !== null
+      ? ` | कार्य दिवस अंतराल: ${payload.workingDayGapDays} दिन`
+      : '';
   const amtText = `₹${payload.fuelAmountInr.toLocaleString('en-IN')}`;
   const odoText = `${payload.odometerKm.toLocaleString('en-IN')} km`;
 
@@ -59,25 +68,25 @@ export function formatNotificationMessage(
     if (type === 'ANOMALY_ALERT') {
       return {
         title: `असामान्य ईंधन एंट्री – ${payload.vehicleName}`,
-        body: `वाहन: ${payload.vehicleName} | दिनांक/समय: ${payload.fuelDateDisplay}, ${payload.fuelTimeDisplay} | मात्रा: ${payload.fuelQuantityLitres} L | राशि: ${amtText} | रीडिंग: ${odoText} | दूरी: ${distText} | माइलेज: ${mileageText}`,
+        body: `वाहन: ${payload.vehicleName} | दिनांक/समय: ${payload.fuelDateDisplay}, ${payload.fuelTimeDisplay} | मात्रा: ${payload.fuelQuantityLitres} L | राशि: ${amtText} | रीडिंग: ${odoText} | दूरी: ${distText} | माइलेज: ${mileageText}${gapHi}`,
       };
     }
     return {
       title: `नई ईंधन एंट्री – ${payload.vehicleName}`,
-      body: `वाहन: ${payload.vehicleName} | दिनांक/समय: ${payload.fuelDateDisplay}, ${payload.fuelTimeDisplay} | मात्रा: ${payload.fuelQuantityLitres} L | राशि: ${amtText} | रीडिंग: ${odoText} | दूरी: ${distText} | माइलेज: ${mileageText}`,
+      body: `वाहन: ${payload.vehicleName} | दिनांक/समय: ${payload.fuelDateDisplay}, ${payload.fuelTimeDisplay} | मात्रा: ${payload.fuelQuantityLitres} L | राशि: ${amtText} | रीडिंग: ${odoText} | दूरी: ${distText} | माइलेज: ${mileageText}${gapHi}`,
     };
   }
 
   if (type === 'ANOMALY_ALERT') {
     return {
       title: `Abnormal Fuel Entry – ${payload.vehicleName}`,
-      body: `Vehicle: ${payload.vehicleName} | ${payload.fuelDateDisplay}, ${payload.fuelTimeDisplay} | Fuel: ${payload.fuelQuantityLitres} L | Amount: ${amtText} | Reading: ${odoText} | Distance: ${distText} | Mileage: ${mileageText}`,
+      body: `Vehicle: ${payload.vehicleName} | ${payload.fuelDateDisplay}, ${payload.fuelTimeDisplay} | Fuel: ${payload.fuelQuantityLitres} L | Amount: ${amtText} | Reading: ${odoText} | Distance: ${distText} | Mileage: ${mileageText}${gapEn}`,
     };
   }
 
   return {
     title: `New Fuel Entry – ${payload.vehicleName}`,
-    body: `Vehicle: ${payload.vehicleName} | ${payload.fuelDateDisplay}, ${payload.fuelTimeDisplay} | Fuel: ${payload.fuelQuantityLitres} L | Amount: ${amtText} | Reading: ${odoText} | Distance: ${distText} | Mileage: ${mileageText}`,
+    body: `Vehicle: ${payload.vehicleName} | ${payload.fuelDateDisplay}, ${payload.fuelTimeDisplay} | Fuel: ${payload.fuelQuantityLitres} L | Amount: ${amtText} | Reading: ${odoText} | Distance: ${distText} | Mileage: ${mileageText}${gapEn}`,
   };
 }
 

@@ -27,6 +27,33 @@ class BootstrapData {
     required this.rules,
     required this.isFromOfflineCache,
   });
+
+  HolidayModel? blockingHolidayForVehicle(String vehicleId) {
+    final nowIst = IstFormatter.nowIst();
+    final todayIso =
+        '${nowIst.year.toString().padLeft(4, '0')}-${nowIst.month.toString().padLeft(2, '0')}-${nowIst.day.toString().padLeft(2, '0')}';
+
+    for (final h in holidays) {
+      if (h.holidayDate == todayIso && h.vehicleId == vehicleId) {
+        if (h.isWorkingDayOverride) return null;
+        return h.blockDriverEntry ? h : null;
+      }
+    }
+    if (todayHoliday != null &&
+        todayHoliday!.dayType == 'HOLIDAY' &&
+        todayHoliday!.blockDriverEntry) {
+      return todayHoliday;
+    }
+    for (final h in holidays) {
+      if (h.holidayDate == todayIso &&
+          h.vehicleId == null &&
+          h.dayType == 'HOLIDAY' &&
+          h.blockDriverEntry) {
+        return h;
+      }
+    }
+    return null;
+  }
 }
 
 class FleetRepository {
@@ -75,7 +102,11 @@ class FleetRepository {
         ? HolidayModel.fromJson(payload['todayHoliday'] as Map<String, dynamic>)
         : null;
     todayHoliday ??= holidays.cast<HolidayModel?>().firstWhere(
-          (h) => h?.holidayDate == todayIso,
+          (h) =>
+              h?.holidayDate == todayIso &&
+              h?.dayType == 'HOLIDAY' &&
+              (h?.blockDriverEntry ?? false) &&
+              h?.vehicleId == null,
           orElse: () => null,
         );
 

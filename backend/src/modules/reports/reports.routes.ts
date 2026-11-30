@@ -4,7 +4,11 @@ import { createRequireAdminAuth, type AuthenticatedRequest } from '../../middlew
 import { AppError } from '../../shared/types/api.js';
 import { formatIsoDateToDisplay, toIstParts } from '../../shared/utils/istDate.js';
 import { writeAuditLog } from '../audit-logs/audit.service.js';
-import { computeBusReportSummary, computeFuelMetrics } from '../fuel-records/fuelCalculation.service.js';
+import {
+  computeBusReportSummary,
+  computeFuelMetrics,
+  loadWorkingDayCalendarConfig,
+} from '../fuel-records/fuelCalculation.service.js';
 import {
   buildExportCsvBuffer,
   buildExportPdfBuffer,
@@ -78,6 +82,8 @@ async function generateBusWiseReportData(
     [vehicleId, fromDate, toDate]
   );
 
+  const calendarConfig = await loadWorkingDayCalendarConfig(db);
+
   let prevOdo = prevRefRes.rows[0]?.odometer_km ?? null;
   let prevDate = prevRefRes.rows[0]?.fuel_date_ist ?? null;
 
@@ -90,6 +96,8 @@ async function generateBusWiseReportData(
       currentLitres: litres,
       previousOdometerKm: prevOdo,
       previousDateIso: prevDate,
+      vehicleId,
+      calendar: calendarConfig,
     });
 
     const isMileageEligible =
@@ -107,6 +115,7 @@ async function generateBusWiseReportData(
       dateIso: row.fuel_date_ist,
       dateDisplay: formatIsoDateToDisplay(row.fuel_date_ist),
       gapDays: metrics.gapDays,
+      gapBreakdown: metrics.gapBreakdown,
       previousReadingKm: metrics.previousOdometerKm,
       currentReadingKm: row.odometer_km,
       kilometres: metrics.distanceTravelledKm,
@@ -440,8 +449,8 @@ export function createReportsRouter(db: DbClient): Router {
           generatedDateLabel,
           headers:
             lang === 'hi'
-              ? ['क्र.', 'दिनांक', 'अंतर (दिन)', 'पिछली रीडिंग', 'वर्तमान रीडिंग', 'किमी', 'ईंधन (L)', 'औसत (km/L)', 'राशि (₹)']
-              : ['S.No.', 'Date', 'Gap (Days)', 'Previous Reading', 'Current Reading', 'KM', 'Fuel (L)', 'Average (km/L)', 'Amount (₹)'],
+              ? ['क्र.', 'दिनांक', 'कार्य दिवसों का अंतराल', 'पिछली रीडिंग', 'वर्तमान रीडिंग', 'किमी', 'ईंधन (L)', 'औसत (km/L)', 'राशि (₹)']
+              : ['S.No.', 'Date', 'Working Day Gap', 'Previous Reading', 'Current Reading', 'KM', 'Fuel (L)', 'Average (km/L)', 'Amount (₹)'],
           rows: report.rows.map((r) => [
             r.sNo,
             r.dateDisplay,
@@ -457,7 +466,7 @@ export function createReportsRouter(db: DbClient): Router {
             lang === 'hi'
               ? [
                   {
-                    label: 'औसत ईंधन भरने का अंतर (दिन)',
+                    label: 'औसत कार्य दिवस अंतराल (दिन)',
                     value: report.summary.averageGapDays !== null ? `${report.summary.averageGapDays} दिन` : 'N/A',
                   },
                   { label: 'कुल तय किलोमीटर', value: `${report.summary.totalKilometres} km` },
@@ -473,7 +482,7 @@ export function createReportsRouter(db: DbClient): Router {
                 ]
               : [
                   {
-                    label: 'Average Fuel Filling Gap (Days)',
+                    label: 'Average Working Day Gap (Days)',
                     value: report.summary.averageGapDays !== null ? `${report.summary.averageGapDays} days` : 'N/A',
                   },
                   { label: 'Total Kilometres Travelled', value: `${report.summary.totalKilometres} km` },

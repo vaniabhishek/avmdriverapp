@@ -250,10 +250,11 @@ class VehicleDashboardScreen extends ConsumerWidget {
                   itemCount: data.vehicles.length,
                   itemBuilder: (context, index) {
                     final vehicle = data.vehicles[index];
+                    final vehicleHoliday = data.blockingHolidayForVehicle(vehicle.id);
                     return _VehicleCard(
                       vehicle: vehicle,
                       showHistoryButton: data.rules.allowDriverViewVehicleHistory,
-                      isHolidayBlocked: data.todayHoliday != null,
+                      isHolidayBlocked: vehicleHoliday != null,
                       holidayBadgeText: s.t('holiday_tag'),
                       onTap: () async {
                         await Navigator.of(context).push(
@@ -262,7 +263,7 @@ class VehicleDashboardScreen extends ConsumerWidget {
                               vehicle: vehicle,
                               drivers: data.drivers,
                               rules: data.rules,
-                              todayHoliday: data.todayHoliday,
+                              todayHoliday: vehicleHoliday,
                             ),
                           ),
                         );

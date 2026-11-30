@@ -15,14 +15,19 @@ import { sha256Hex } from '../../shared/utils/crypto.js';
 import { formatIsoDateToDisplay, formatSqlTimeToDisplay, toIstParts } from '../../shared/utils/istDate.js';
 import { evaluateFuelAnomalies } from '../anomalies/anomaly.engine.js';
 import { writeAuditLog } from '../audit-logs/audit.service.js';
-import { findActiveHolidayForDate } from '../holidays/holidays.routes.js';
+import { findActiveBlockingHolidayForDate } from '../holidays/holidays.routes.js';
 import {
   dispatchFuelEntryNotifications,
   type FuelNotificationPayload,
 } from '../notifications/notifications.service.js';
 import { loadAppSettings } from '../settings/settings.routes.js';
 import { buildFuelImportTemplateBuffer, importFuelRecordsFromExcel } from './excelImport.service.js';
-import { computeFuelMetrics, recalculateVehicleChain } from './fuelCalculation.service.js';
+import {
+  computeFuelMetrics,
+  computeWorkingDayGapBreakdown,
+  loadWorkingDayCalendarConfig,
+  recalculateVehicleChain,
+} from './fuelCalculation.service.js';
 
 const uuidParams = z.object({ id: z.string().uuid() });
 
@@ -204,7 +209,7 @@ async function createOrReplayFuelRecord(ctx: FuelCreationContext): Promise<{
     throw new AppError(400, 'FUTURE_DATE_NOT_ALLOWED', 'Fuel filling date cannot be in the future.');
   }
 
-  const holiday = await findActiveHolidayForDate(db, ist.isoDate);
+  const holiday = await findActiveBlockingHolidayForDate(db, ist.isoDate, vehicle.id);
   if (holiday) {
     throw new AppError(
       403,
@@ -241,12 +246,15 @@ async function createOrReplayFuelRecord(ctx: FuelCreationContext): Promise<{
     );
   }
 
+  const calendarConfig = await loadWorkingDayCalendarConfig(db);
   const metrics = computeFuelMetrics({
     currentOdometerKm: input.odometerKm,
     currentDateIso: ist.isoDate,
     currentLitres: input.fuelQuantityLitres,
     previousOdometerKm,
     previousDateIso,
+    vehicleId: vehicle.id,
+    calendar: calendarConfig,
   });
 
   // 5. Check duplicate window & daily frequency (legitimate multiple entries per day allowed outside narrow window)
@@ -411,6 +419,7 @@ async function createOrReplayFuelRecord(ctx: FuelCreationContext): Promise<{
       odometerKm: input.odometerKm,
       distanceTravelledKm: metrics.distanceTravelledKm,
       mileageKmPerLitre: metrics.mileageKmPerLitre,
+      workingDayGapDays: metrics.gapDays,
       isFlagged,
       flagLabels: anomalies.map((a) => a.displayLabel),
     },
@@ -819,42 +828,55 @@ export function createFuelRecordsRouter(
         throw new AppError(403, 'HISTORY_DISABLED', 'Vehicle fuel history viewing is currently disabled by Admin.');
       }
 
-      const result = await db.query<{
-        id: string;
-        transaction_code: string;
-        fuel_date_ist: string;
-        fuel_time_ist: string;
-        odometer_km: number;
-        previous_odometer_km: number | null;
-        distance_travelled_km: number | null;
-        fuel_filling_gap_days: number | null;
-        mileage_km_per_litre: string | null;
-        fuel_quantity_litres: string;
-        fuel_amount_inr: string;
-        record_status: string;
-        driver_name: string;
-      }>(
-        `SELECT fr.id, fr.transaction_code, fr.fuel_date_ist::text, fr.fuel_time_ist::text,
-                fr.odometer_km, fr.previous_odometer_km, fr.distance_travelled_km,
-                fr.fuel_filling_gap_days, fr.mileage_km_per_litre::text,
-                fr.fuel_quantity_litres::text, fr.fuel_amount_inr::text,
-                fr.record_status, d.full_name AS driver_name
-         FROM fuel_records fr
-         JOIN drivers d ON d.id = fr.driver_id
-         WHERE fr.vehicle_id = $1 AND fr.record_status <> 'CANCELLED'
-         ORDER BY fr.fuel_date_ist DESC, fr.fuel_time_ist DESC, fr.captured_at DESC
-         LIMIT 30`,
-        [id]
-      );
+      const [result, calendarConfig] = await Promise.all([
+        db.query<{
+          id: string;
+          transaction_code: string;
+          fuel_date_ist: string;
+          fuel_time_ist: string;
+          odometer_km: number;
+          previous_odometer_km: number | null;
+          distance_travelled_km: number | null;
+          fuel_filling_gap_days: number | null;
+          mileage_km_per_litre: string | null;
+          fuel_quantity_litres: string;
+          fuel_amount_inr: string;
+          record_status: string;
+          driver_name: string;
+        }>(
+          `SELECT fr.id, fr.transaction_code, fr.fuel_date_ist::text, fr.fuel_time_ist::text,
+                  fr.odometer_km, fr.previous_odometer_km, fr.distance_travelled_km,
+                  fr.fuel_filling_gap_days, fr.mileage_km_per_litre::text,
+                  fr.fuel_quantity_litres::text, fr.fuel_amount_inr::text,
+                  fr.record_status, d.full_name AS driver_name
+           FROM fuel_records fr
+           JOIN drivers d ON d.id = fr.driver_id
+           WHERE fr.vehicle_id = $1 AND fr.record_status <> 'CANCELLED'
+           ORDER BY fr.fuel_date_ist DESC, fr.fuel_time_ist DESC, fr.captured_at DESC, fr.created_at DESC
+           LIMIT 31`,
+          [id]
+        ),
+        loadWorkingDayCalendarConfig(db),
+      ]);
 
+      const rows = result.rows.slice(0, 30);
       res.json({
         success: true,
-        data: result.rows.map((r) => ({
-          ...r,
-          mileageKmPerLitre: r.mileage_km_per_litre ? Number(r.mileage_km_per_litre) : null,
-          fuelDateDisplay: formatIsoDateToDisplay(r.fuel_date_ist),
-          fuelTimeDisplay: formatSqlTimeToDisplay(r.fuel_time_ist),
-        })),
+        data: rows.map((r, idx) => {
+          const prevRow = result.rows[idx + 1];
+          const breakdown = prevRow
+            ? computeWorkingDayGapBreakdown(prevRow.fuel_date_ist, r.fuel_date_ist, id, calendarConfig)
+            : null;
+          return {
+            ...r,
+            fuel_filling_gap_days: breakdown ? breakdown.workingDayGap : r.fuel_filling_gap_days,
+            gapDays: breakdown ? breakdown.workingDayGap : r.fuel_filling_gap_days,
+            gapBreakdown: breakdown,
+            mileageKmPerLitre: r.mileage_km_per_litre ? Number(r.mileage_km_per_litre) : null,
+            fuelDateDisplay: formatIsoDateToDisplay(r.fuel_date_ist),
+            fuelTimeDisplay: formatSqlTimeToDisplay(r.fuel_time_ist),
+          };
+        }),
       });
     } catch (err) {
       next(err);
@@ -1051,7 +1073,7 @@ export function createFuelRecordsRouter(
         throw new AppError(404, 'FUEL_RECORD_NOT_FOUND', 'Fuel record not found.');
       }
 
-      const [attachmentsRes, flagsRes, auditRes] = await Promise.all([
+      const [attachmentsRes, flagsRes, auditRes, prevEntryRes, calendarConfig] = await Promise.all([
         db.query(
           'SELECT id, attachment_type, mime_type, file_size_bytes, uploaded_at FROM fuel_record_attachments WHERE fuel_record_id = $1',
           [id]
@@ -1067,12 +1089,37 @@ export function createFuelRecordsRouter(
            ORDER BY created_at DESC`,
           [id]
         ),
+        db.query<{ fuel_date_ist: string }>(
+          `SELECT fuel_date_ist::text
+           FROM fuel_records
+           WHERE vehicle_id = $1
+             AND record_status <> 'CANCELLED'
+             AND id <> $2
+             AND (fuel_date_ist, fuel_time_ist, captured_at, created_at) < ($3::date, $4::time, $5::timestamptz, $6::timestamptz)
+           ORDER BY fuel_date_ist DESC, fuel_time_ist DESC, captured_at DESC, created_at DESC
+           LIMIT 1`,
+          [record.vehicle_id, record.id, record.fuel_date_ist, record.fuel_time_ist, record.captured_at, record.created_at]
+        ),
+        loadWorkingDayCalendarConfig(db),
       ]);
+
+      const gapBreakdown =
+        record.record_status !== 'CANCELLED' && prevEntryRes.rows[0]
+          ? computeWorkingDayGapBreakdown(
+              prevEntryRes.rows[0].fuel_date_ist,
+              record.fuel_date_ist,
+              record.vehicle_id,
+              calendarConfig
+            )
+          : null;
 
       res.json({
         success: true,
         data: {
           ...record,
+          fuel_filling_gap_days: gapBreakdown ? gapBreakdown.workingDayGap : record.fuel_filling_gap_days,
+          gapDays: gapBreakdown ? gapBreakdown.workingDayGap : record.fuel_filling_gap_days,
+          gapBreakdown,
           mileageKmPerLitre: record.mileage_km_per_litre ? Number(record.mileage_km_per_litre) : null,
           fuelDateDisplay: formatIsoDateToDisplay(record.fuel_date_ist),
           fuelTimeDisplay: formatSqlTimeToDisplay(record.fuel_time_ist),
