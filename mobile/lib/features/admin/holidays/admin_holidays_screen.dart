@@ -18,7 +18,6 @@ class AdminHolidaysScreen extends ConsumerStatefulWidget {
 class _AdminHolidaysScreenState extends ConsumerState<AdminHolidaysScreen> {
   late DateTime _focusedMonth;
   late Future<List<HolidayModel>> _holidaysFuture;
-  bool _busy = false;
 
   @override
   void initState() {
@@ -40,10 +39,12 @@ class _AdminHolidaysScreenState extends ConsumerState<AdminHolidaysScreen> {
   }
 
   Future<void> _showBlockHolidayDialog(AppStrings s, {DateTime? initialDate}) async {
-    DateTime pickedDate = initialDate ?? IstFormatter.nowIst();
+    DateTime fromDate = initialDate ?? IstFormatter.nowIst();
+    DateTime toDate = fromDate;
     final titleCtrl = TextEditingController();
     final titleHiCtrl = TextEditingController();
     final reasonCtrl = TextEditingController();
+    bool saving = false;
 
     final saved = await showDialog<bool>(
       context: context,
@@ -56,23 +57,46 @@ class _AdminHolidaysScreenState extends ConsumerState<AdminHolidaysScreen> {
               children: [
                 OutlinedButton.icon(
                   icon: const Icon(Icons.calendar_today, size: 18),
-                  onPressed: () async {
-                    final picked = await showDatePicker(
-                      context: ctx,
-                      initialDate: pickedDate,
-                      firstDate: DateTime(2024),
-                      lastDate: DateTime(2030),
-                    );
-                    if (picked != null) setDlgState(() => pickedDate = picked);
-                  },
-                  label: Text('${s.t('select_date')}: ${IstFormatter.formatDate(pickedDate)}'),
+                  onPressed: saving
+                      ? null
+                      : () async {
+                          final picked = await showDatePicker(
+                            context: ctx,
+                            initialDate: fromDate,
+                            firstDate: DateTime(2024),
+                            lastDate: DateTime(2030),
+                          );
+                          if (picked != null) {
+                            setDlgState(() {
+                              fromDate = picked;
+                              if (toDate.isBefore(fromDate)) toDate = fromDate;
+                            });
+                          }
+                        },
+                  label: Text('${s.t('from_date')}: ${IstFormatter.formatDate(fromDate)}'),
+                ),
+                const SizedBox(height: 8),
+                OutlinedButton.icon(
+                  icon: const Icon(Icons.date_range, size: 18),
+                  onPressed: saving
+                      ? null
+                      : () async {
+                          final picked = await showDatePicker(
+                            context: ctx,
+                            initialDate: toDate.isBefore(fromDate) ? fromDate : toDate,
+                            firstDate: fromDate,
+                            lastDate: fromDate.add(const Duration(days: 30)),
+                          );
+                          if (picked != null) setDlgState(() => toDate = picked);
+                        },
+                  label: Text('${s.t('to_date')}: ${IstFormatter.formatDate(toDate)}'),
                 ),
                 const SizedBox(height: 10),
                 TextField(
                   controller: titleCtrl,
                   decoration: InputDecoration(
                     labelText: s.t('holiday_title_label'),
-                    hintText: 'e.g. Republic Day / Sunday',
+                    hintText: 'e.g. Republic Day / Diwali',
                   ),
                 ),
                 const SizedBox(height: 8),
@@ -80,7 +104,7 @@ class _AdminHolidaysScreenState extends ConsumerState<AdminHolidaysScreen> {
                   controller: titleHiCtrl,
                   decoration: InputDecoration(
                     labelText: s.t('holiday_title_hi_label'),
-                    hintText: 'उदा. गणतंत्र दिवस / रविवार',
+                    hintText: 'उदा. गणतंत्र दिवस / दीपावली',
                   ),
                 ),
                 const SizedBox(height: 8),
@@ -93,20 +117,49 @@ class _AdminHolidaysScreenState extends ConsumerState<AdminHolidaysScreen> {
             ),
           ),
           actions: [
-            TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Cancel')),
+            TextButton(
+              onPressed: saving ? null : () => Navigator.pop(ctx, false),
+              child: const Text('Cancel'),
+            ),
             ElevatedButton(
-              onPressed: () async {
-                final title = titleCtrl.text.trim();
-                if (title.length < 2) return;
-                await ApiClient.dio.post<void>('/holidays', data: {
-                  'holidayDate': DateFormat('yyyy-MM-dd').format(pickedDate),
-                  'title': title,
-                  if (titleHiCtrl.text.trim().isNotEmpty) 'titleHi': titleHiCtrl.text.trim(),
-                  if (reasonCtrl.text.trim().isNotEmpty) 'reason': reasonCtrl.text.trim(),
-                });
-                if (ctx.mounted) Navigator.pop(ctx, true);
-              },
-              child: Text(s.t('block_holiday')),
+              onPressed: saving
+                  ? null
+                  : () async {
+                      final title = titleCtrl.text.trim();
+                      if (title.length < 2) return;
+                      setDlgState(() => saving = true);
+                      try {
+                        DateTime cursor = DateTime(fromDate.year, fromDate.month, fromDate.day);
+                        final end = DateTime(toDate.year, toDate.month, toDate.day);
+                        while (!cursor.isAfter(end)) {
+                          await ApiClient.dio.post<void>('/holidays', data: {
+                            'holidayDate': DateFormat('yyyy-MM-dd').format(cursor),
+                            'title': title,
+                            if (titleHiCtrl.text.trim().isNotEmpty) 'titleHi': titleHiCtrl.text.trim(),
+                            if (reasonCtrl.text.trim().isNotEmpty) 'reason': reasonCtrl.text.trim(),
+                          });
+                          cursor = cursor.add(const Duration(days: 1));
+                        }
+                        if (ctx.mounted) Navigator.pop(ctx, true);
+                      } catch (e) {
+                        setDlgState(() => saving = false);
+                        if (ctx.mounted) {
+                          ScaffoldMessenger.of(ctx).showSnackBar(
+                            SnackBar(
+                              content: Text(ApiClient.extractErrorMessage(e)),
+                              backgroundColor: AppColors.errorRed,
+                            ),
+                          );
+                        }
+                      }
+                    },
+              child: saving
+                  ? const SizedBox(
+                      width: 16,
+                      height: 16,
+                      child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white),
+                    )
+                  : Text(s.t('block_holiday')),
             ),
           ],
         ),
@@ -118,26 +171,6 @@ class _AdminHolidaysScreenState extends ConsumerState<AdminHolidaysScreen> {
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(content: Text('${s.t('block_holiday')}: OK'), backgroundColor: AppColors.successGreen),
       );
-    }
-  }
-
-  Future<void> _blockMonthSundays() async {
-    if (_busy) return;
-    setState(() => _busy = true);
-    try {
-      await ApiClient.dio.post<void>('/holidays/block-sundays', data: {
-        'month': _focusedMonth.month,
-        'year': _focusedMonth.year,
-      });
-      if (mounted) _reload();
-    } catch (e) {
-      if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text(ApiClient.extractErrorMessage(e)), backgroundColor: AppColors.errorRed),
-        );
-      }
-    } finally {
-      if (mounted) setState(() => _busy = false);
     }
   }
 
@@ -251,9 +284,9 @@ class _AdminHolidaysScreenState extends ConsumerState<AdminHolidaysScreen> {
                                   child: Center(
                                     child: Text(
                                       d,
-                                      style: TextStyle(
+                                      style: const TextStyle(
                                         fontWeight: FontWeight.w700,
-                                        color: d == 'S' ? AppColors.errorRed : AppColors.mutedText,
+                                        color: AppColors.mutedText,
                                       ),
                                     ),
                                   ),
@@ -312,23 +345,13 @@ class _AdminHolidaysScreenState extends ConsumerState<AdminHolidaysScreen> {
                                     style: TextStyle(
                                       fontSize: 13,
                                       fontWeight: holiday != null || isToday ? FontWeight.w800 : FontWeight.w500,
-                                      color: holiday != null
-                                          ? Colors.white
-                                          : cellDate.weekday == DateTime.sunday
-                                              ? AppColors.errorRed
-                                              : AppColors.darkText,
+                                      color: holiday != null ? Colors.white : AppColors.darkText,
                                     ),
                                   ),
                                 ),
                               ),
                             );
                           },
-                        ),
-                        const SizedBox(height: 12),
-                        OutlinedButton.icon(
-                          onPressed: _busy ? null : _blockMonthSundays,
-                          icon: const Icon(Icons.weekend_outlined),
-                          label: Text(s.t('block_sundays')),
                         ),
                       ],
                     ),
