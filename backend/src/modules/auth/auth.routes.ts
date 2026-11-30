@@ -22,6 +22,17 @@ const changeKeySchema = z.object({
   newAccessKey: z.string().min(8).max(128),
 });
 
+const verifyAppPinSchema = z.object({
+  pin: z.string().trim().min(4).max(12),
+});
+
+const changeAppPinSchema = z.object({
+  newPin: z.string().trim().regex(/^\d{4,10}$/, 'PIN must be 4 to 10 digits.'),
+});
+
+const DEFAULT_APP_PIN_HASH =
+  'scrypt$ca10a337fd3567193bbdb7aca50aebcb$9d132b0b7b522c64c3ddb7991c0f179256039299d200878d60980f0dbe7501871a9aac1f62db56a20808f149278887801ce82494ed6b0b8112d59b466f886c83';
+
 const MAX_FAILED_ATTEMPTS = 5;
 const LOCKOUT_MINUTES = 15;
 
@@ -240,6 +251,92 @@ export function createAuthRouter(db: DbClient): Router {
       next(err);
     }
   });
+
+  // First-level School App Access PIN check (rate-limited)
+  router.post('/verify-app-pin', adminLoginRateLimiter, validateBody(verifyAppPinSchema), async (req, res, next) => {
+    try {
+      const { pin } = req.body as z.infer<typeof verifyAppPinSchema>;
+      const settingRes = await db.query<{ setting_value: unknown }>(
+        "SELECT setting_value FROM application_settings WHERE setting_key = 'app_access_pin_hash' LIMIT 1"
+      );
+      const rawHash = settingRes.rows[0]?.setting_value;
+      const storedHash =
+        typeof rawHash === 'string' && rawHash.startsWith('scrypt$') ? rawHash : DEFAULT_APP_PIN_HASH;
+
+      const isValid = await verifyAccessKey(pin, storedHash);
+      if (!isValid) {
+        await writeAuditLog(db, {
+          actorType: 'SYSTEM',
+          actorLabel: 'app-pin-gate',
+          action: 'APP_PIN_FAILED',
+          entityType: 'application_setting',
+          entityId: 'app_access_pin_hash',
+          ipAddress: req.ip ?? null,
+          userAgent: req.get('user-agent') ?? null,
+        });
+        throw new AppError(
+          401,
+          'INVALID_APP_PIN',
+          'Invalid School App PIN. If you need a PIN, contact the School Admin Office.'
+        );
+      }
+
+      await writeAuditLog(db, {
+        actorType: 'SYSTEM',
+        actorLabel: 'app-pin-gate',
+        action: 'APP_PIN_VERIFIED',
+        entityType: 'application_setting',
+        entityId: 'app_access_pin_hash',
+        ipAddress: req.ip ?? null,
+        userAgent: req.get('user-agent') ?? null,
+      });
+
+      res.json({
+        success: true,
+        message: 'App access verified.',
+        data: { unlocked: true },
+      });
+    } catch (err) {
+      next(err);
+    }
+  });
+
+  // AdminAuth: Update first-level School App Access PIN
+  router.post(
+    '/admin/change-app-pin',
+    requireAdmin,
+    validateBody(changeAppPinSchema),
+    async (req: AuthenticatedRequest, res, next) => {
+      try {
+        const { newPin } = req.body as z.infer<typeof changeAppPinSchema>;
+        const newHash = await hashAccessKey(newPin);
+        await db.query(
+          `INSERT INTO application_settings (setting_key, setting_value, description, updated_by, updated_at)
+           VALUES ('app_access_pin_hash', $1::jsonb, 'First-level School App Access PIN hash', $2, NOW())
+           ON CONFLICT (setting_key) DO UPDATE
+           SET setting_value = EXCLUDED.setting_value,
+               updated_by = EXCLUDED.updated_by,
+               updated_at = NOW()`,
+          [JSON.stringify(newHash), req.admin!.sub]
+        );
+
+        await writeAuditLog(db, {
+          actorType: 'ADMIN',
+          actorId: req.admin!.sub,
+          actorLabel: req.admin!.username,
+          action: 'APP_PIN_CHANGED',
+          entityType: 'application_setting',
+          entityId: 'app_access_pin_hash',
+          ipAddress: req.ip ?? null,
+          userAgent: req.get('user-agent') ?? null,
+        });
+
+        res.json({ success: true, message: 'School App Access PIN updated.' });
+      } catch (err) {
+        next(err);
+      }
+    }
+  );
 
   return router;
 }

@@ -273,6 +273,14 @@ class AppStrings {
     'row_errors': 'Row Warnings / Errors',
     'privacy_policy': 'Privacy Policy',
     'terms_conditions': 'Terms & Conditions',
+    'app_pin_title': 'School App Access PIN',
+    'app_pin_subtitle': 'Authorized Anshul Vidhya Mandir drivers & staff only.',
+    'enter_app_pin': 'Enter 6-digit School App PIN',
+    'verify_continue': 'Verify & Open App',
+    'need_pin_contact': 'If you need a PIN, please contact the School Admin Office (anshulbhabra@gmail.com).',
+    'invalid_app_pin': 'Invalid PIN. If you need a PIN, contact School Admin Office.',
+    'change_app_pin': 'Change School App PIN',
+    'lock_app_pin': 'Lock App Access PIN (This Device)',
   };
 
   static const Map<String, String> _hi = {
@@ -425,5 +433,13 @@ class AppStrings {
     'row_errors': 'पंक्ति त्रुटियां / चेतावनी',
     'privacy_policy': 'गोपनीयता नीति (Privacy Policy)',
     'terms_conditions': 'नियम और शर्तें (Terms)',
+    'app_pin_title': 'स्कूल ऐप एक्सेस पिन',
+    'app_pin_subtitle': 'केवल अंशुल विद्या मंदिर के अधिकृत ड्राइवर और स्टाफ के लिए।',
+    'enter_app_pin': '6-अंकीय स्कूल ऐप पिन दर्ज करें',
+    'verify_continue': 'सत्यापित करें और ऐप खोलें',
+    'need_pin_contact': 'यदि आपको पिन चाहिए, तो कृपया स्कूल एडमिन कार्यालय (anshulbhabra@gmail.com) से संपर्क करें।',
+    'invalid_app_pin': 'गलत पिन। पिन के लिए स्कूल एडमिन कार्यालय से संपर्क करें।',
+    'change_app_pin': 'स्कूल ऐप पिन बदलें',
+    'lock_app_pin': 'इस डिवाइस पर ऐप पिन लॉक करें',
   };
 }

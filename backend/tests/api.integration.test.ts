@@ -369,4 +369,14 @@ describe('Anshul - Drive App API integration', () => {
     expect(termsRes.text).toContain('Terms & Conditions');
     expect(termsRes.text).toContain('Anshul – Drive App');
   });
+
+  it('verifies School App Access PIN (383060) and rejects wrong PINs', async () => {
+    const wrongPin = await request(app).post('/api/v1/auth/verify-app-pin').send({ pin: '000000' });
+    expect(wrongPin.status).toBe(401);
+    expect(wrongPin.body.error.code).toBe('INVALID_APP_PIN');
+
+    const validPin = await request(app).post('/api/v1/auth/verify-app-pin').send({ pin: '383060' });
+    expect(validPin.status).toBe(200);
+    expect(validPin.body.data.unlocked).toBe(true);
+  });
 });

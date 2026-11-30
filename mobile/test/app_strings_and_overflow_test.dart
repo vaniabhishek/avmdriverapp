@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:anshul_drive_app/core/localization/app_strings.dart';
 import 'package:anshul_drive_app/core/widgets/gap_breakdown_dialog.dart';
+import 'package:anshul_drive_app/features/auth/app_pin_gate_screen.dart';
 
 void main() {
   test('AppStrings provides exact Hindi and English driver translations', () {
@@ -76,6 +77,20 @@ void main() {
 
     await tester.tap(find.text('हिंदी'));
     await tester.pump();
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('AppPinGateScreen renders School PIN prompt and Admin Office contact info', (tester) async {
+    await tester.pumpWidget(
+      const ProviderScope(
+        child: MaterialApp(home: AppPinGateScreen()),
+      ),
+    );
+    expect(find.text('School App Access PIN'), findsOneWidget);
+    expect(
+      find.text('If you need a PIN, please contact the School Admin Office (anshulbhabra@gmail.com).'),
+      findsOneWidget,
+    );
     expect(tester.takeException(), isNull);
   });
 }

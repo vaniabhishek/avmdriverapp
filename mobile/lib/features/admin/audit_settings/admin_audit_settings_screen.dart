@@ -4,8 +4,10 @@ import '../../../core/config/app_config.dart';
 import '../../../core/constants/app_colors.dart';
 import '../../../core/localization/app_strings.dart';
 import '../../../core/network/api_client.dart';
+import '../../../core/storage/secure_storage.dart';
 import '../../../core/widgets/legal_documents_dialog.dart';
 import '../../../core/widgets/school_branding.dart';
+import '../../auth/app_pin_gate_screen.dart';
 
 class AdminAuditSettingsScreen extends ConsumerStatefulWidget {
   const AdminAuditSettingsScreen({super.key});
@@ -90,6 +92,42 @@ class _AdminAuditSettingsScreenState extends ConsumerState<AdminAuditSettingsScr
     if (changed == true && mounted) {
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(content: Text('Admin Access Key updated.')),
+      );
+    }
+  }
+
+  Future<void> _showChangeAppPinDialog(AppStrings s) async {
+    final pinCtrl = TextEditingController();
+    final changed = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: Text(s.t('change_app_pin')),
+        content: TextField(
+          controller: pinCtrl,
+          keyboardType: TextInputType.number,
+          maxLength: 10,
+          decoration: const InputDecoration(
+            labelText: 'New School App PIN (4–10 digits)',
+            hintText: 'e.g. 383060',
+          ),
+        ),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Cancel')),
+          ElevatedButton(
+            onPressed: () async {
+              final pin = pinCtrl.text.trim();
+              if (pin.length < 4) return;
+              await ApiClient.dio.post<void>('/auth/admin/change-app-pin', data: {'newPin': pin});
+              if (ctx.mounted) Navigator.pop(ctx, true);
+            },
+            child: const Text('Update PIN'),
+          ),
+        ],
+      ),
+    );
+    if (changed == true && mounted) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('School App Access PIN updated.')),
       );
     }
   }
@@ -251,6 +289,26 @@ class _AdminAuditSettingsScreenState extends ConsumerState<AdminAuditSettingsScr
                         onPressed: () => _showChangeKeyDialog(s),
                         icon: const Icon(Icons.vpn_key),
                         label: Text(s.t('change_admin_key')),
+                      ),
+                      const SizedBox(height: 8),
+                      OutlinedButton.icon(
+                        onPressed: () => _showChangeAppPinDialog(s),
+                        icon: const Icon(Icons.pin_outlined),
+                        label: Text(s.t('change_app_pin')),
+                      ),
+                      const SizedBox(height: 8),
+                      OutlinedButton.icon(
+                        style: OutlinedButton.styleFrom(foregroundColor: AppColors.errorRed),
+                        onPressed: () async {
+                          await SecureSessionStorage.setAppPinUnlocked(false);
+                          if (!context.mounted) return;
+                          Navigator.of(context).pushAndRemoveUntil(
+                            MaterialPageRoute<void>(builder: (_) => const AppPinGateScreen()),
+                            (_) => false,
+                          );
+                        },
+                        icon: const Icon(Icons.lock_reset),
+                        label: Text(s.t('lock_app_pin')),
                       ),
                     ],
                   );

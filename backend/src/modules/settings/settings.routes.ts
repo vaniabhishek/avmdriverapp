@@ -101,7 +101,7 @@ export function createSettingsRouter(db: DbClient): Router {
         setting_value: unknown;
         description: string | null;
         updated_at: string;
-      }>('SELECT setting_key, setting_value, description, updated_at FROM application_settings ORDER BY setting_key');
+      }>("SELECT setting_key, setting_value, description, updated_at FROM application_settings WHERE setting_key <> 'app_access_pin_hash' ORDER BY setting_key");
 
       res.json({ success: true, data: result.rows });
     } catch (err) {
