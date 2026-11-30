@@ -4,6 +4,7 @@ import '../../core/config/app_config.dart';
 import '../../core/constants/app_colors.dart';
 import '../../core/localization/app_strings.dart';
 import '../../core/network/api_client.dart';
+import '../../core/widgets/legal_documents_dialog.dart';
 import '../../core/widgets/school_branding.dart';
 import '../admin/auth/admin_login_screen.dart';
 import '../driver_fuel/data/fleet_repository.dart';
@@ -327,7 +328,28 @@ class VehicleDashboardScreen extends ConsumerWidget {
                   ),
                 ),
               ),
-              const SizedBox(height: 16),
+              const SizedBox(height: 10),
+              Wrap(
+                alignment: WrapAlignment.center,
+                spacing: 8,
+                children: [
+                  TextButton(
+                    onPressed: () => showLegalDocumentDialog(
+                      context,
+                      type: LegalDocumentType.privacyPolicy,
+                    ),
+                    child: Text(s.t('privacy_policy'), style: const TextStyle(fontSize: 12)),
+                  ),
+                  TextButton(
+                    onPressed: () => showLegalDocumentDialog(
+                      context,
+                      type: LegalDocumentType.termsAndConditions,
+                    ),
+                    child: Text(s.t('terms_conditions'), style: const TextStyle(fontSize: 12)),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 12),
             ],
           ),
         ),

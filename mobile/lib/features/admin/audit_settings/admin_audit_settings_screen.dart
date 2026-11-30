@@ -4,6 +4,7 @@ import '../../../core/config/app_config.dart';
 import '../../../core/constants/app_colors.dart';
 import '../../../core/localization/app_strings.dart';
 import '../../../core/network/api_client.dart';
+import '../../../core/widgets/legal_documents_dialog.dart';
 import '../../../core/widgets/school_branding.dart';
 
 class AdminAuditSettingsScreen extends ConsumerStatefulWidget {
@@ -193,6 +194,30 @@ class _AdminAuditSettingsScreenState extends ConsumerState<AdminAuditSettingsScr
                                 AppConfig.schoolLocation,
                                 textAlign: TextAlign.center,
                                 style: TextStyle(fontSize: 12, color: AppColors.mutedText),
+                              ),
+                              const SizedBox(height: 10),
+                              Wrap(
+                                spacing: 8,
+                                runSpacing: 4,
+                                alignment: WrapAlignment.center,
+                                children: [
+                                  TextButton.icon(
+                                    onPressed: () => showLegalDocumentDialog(
+                                      context,
+                                      type: LegalDocumentType.privacyPolicy,
+                                    ),
+                                    icon: const Icon(Icons.privacy_tip_outlined, size: 16),
+                                    label: Text(s.t('privacy_policy')),
+                                  ),
+                                  TextButton.icon(
+                                    onPressed: () => showLegalDocumentDialog(
+                                      context,
+                                      type: LegalDocumentType.termsAndConditions,
+                                    ),
+                                    icon: const Icon(Icons.description_outlined, size: 16),
+                                    label: Text(s.t('terms_conditions')),
+                                  ),
+                                ],
                               ),
                             ],
                           ),

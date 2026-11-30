@@ -352,4 +352,21 @@ describe('Anshul - Drive App API integration', () => {
       .set('Authorization', `Bearer ${token}`);
     expect(revokedSessionRes.status).toBe(401);
   });
+
+  it('serves public HTML Privacy Policy and Terms & Conditions pages for app stores', async () => {
+    const homeRes = await request(app).get('/');
+    expect(homeRes.status).toBe(200);
+    expect(homeRes.headers['content-type']).toContain('text/html');
+
+    const privacyRes = await request(app).get('/privacy-policy');
+    expect(privacyRes.status).toBe(200);
+    expect(privacyRes.text).toContain('Privacy Policy');
+    expect(privacyRes.text).toContain('Anshul Vidhya Mandir Higher Secondary School');
+    expect(privacyRes.text).toContain('anshulbhabra@gmail.com');
+
+    const termsRes = await request(app).get('/terms-and-conditions');
+    expect(termsRes.status).toBe(200);
+    expect(termsRes.text).toContain('Terms & Conditions');
+    expect(termsRes.text).toContain('Anshul – Drive App');
+  });
 });

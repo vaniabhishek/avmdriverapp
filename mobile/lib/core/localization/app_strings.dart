@@ -271,6 +271,8 @@ class AppStrings {
     'duplicates_skipped': 'Duplicates Skipped',
     'flagged_entries': 'Flagged for Review',
     'row_errors': 'Row Warnings / Errors',
+    'privacy_policy': 'Privacy Policy',
+    'terms_conditions': 'Terms & Conditions',
   };
 
   static const Map<String, String> _hi = {
@@ -421,5 +423,7 @@ class AppStrings {
     'duplicates_skipped': 'डुप्लिकेट छोड़ी गई',
     'flagged_entries': 'समीक्षा हेतु चिन्हित',
     'row_errors': 'पंक्ति त्रुटियां / चेतावनी',
+    'privacy_policy': 'गोपनीयता नीति (Privacy Policy)',
+    'terms_conditions': 'नियम और शर्तें (Terms)',
   };
 }

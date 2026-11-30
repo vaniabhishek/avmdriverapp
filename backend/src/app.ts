@@ -13,6 +13,7 @@ import { createAuthRouter } from './modules/auth/auth.routes.js';
 import { createDriversRouter } from './modules/drivers/drivers.routes.js';
 import { createFuelRecordsRouter } from './modules/fuel-records/fuelRecords.routes.js';
 import { createHolidaysRouter } from './modules/holidays/holidays.routes.js';
+import { createLegalRouter } from './modules/legal/legal.routes.js';
 import { createNotificationsRouter } from './modules/notifications/notifications.routes.js';
 import { createReportsRouter } from './modules/reports/reports.routes.js';
 import { createSettingsRouter, loadAppSettings } from './modules/settings/settings.routes.js';
@@ -160,6 +161,7 @@ export function createApp(deps: AppDependencies): Express {
   app.use('/api/v1/reports', createReportsRouter(deps.db));
   app.use('/api/v1/audit-logs', createAuditLogsRouter(deps.db));
   app.use('/api/v1/settings', createSettingsRouter(deps.db));
+  app.use('/', createLegalRouter());
 
   app.use(notFoundHandler);
   app.use(errorHandler);
