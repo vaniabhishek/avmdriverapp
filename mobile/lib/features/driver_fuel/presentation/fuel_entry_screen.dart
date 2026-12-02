@@ -34,6 +34,8 @@ class FuelEntryScreen extends ConsumerStatefulWidget {
 
 class _FuelEntryScreenState extends ConsumerState<FuelEntryScreen> {
   final _formKey = GlobalKey<FormState>();
+  final _dateCtrl = TextEditingController();
+  final _timeCtrl = TextEditingController();
   final _odometerCtrl = TextEditingController();
   final _quantityCtrl = TextEditingController();
   final _amountCtrl = TextEditingController();
@@ -41,20 +43,38 @@ class _FuelEntryScreenState extends ConsumerState<FuelEntryScreen> {
   final _picker = ImagePicker();
 
   DriverModel? _fixedDriver;
-  late String _fuelDateDisplay;
-  late String _fuelTimeDisplay;
+  late DateTime _selectedIstDateTime;
   String? _compressedReceiptPath;
   bool _submitting = false;
   double _uploadProgress = 0;
   int? _calculatedDistanceKm;
   double? _estimatedMileage;
 
+  bool get _isOdometerOptional => widget.vehicle.isForceVehicle;
+
+  bool get _isTodaySelected {
+    final nowIst = IstFormatter.nowIst();
+    return _selectedIstDateTime.year == nowIst.year &&
+        _selectedIstDateTime.month == nowIst.month &&
+        _selectedIstDateTime.day == nowIst.day;
+  }
+
+  String get _selectedDateIso =>
+      '${_selectedIstDateTime.year.toString().padLeft(4, '0')}-${_selectedIstDateTime.month.toString().padLeft(2, '0')}-${_selectedIstDateTime.day.toString().padLeft(2, '0')}';
+
+  HolidayModel? _resolveBlockingHoliday(BootstrapData? bootstrap) {
+    if (bootstrap != null) {
+      return bootstrap.blockingHolidayForVehicleOnDate(widget.vehicle.id, _selectedDateIso);
+    }
+    return _isTodaySelected ? widget.todayHoliday : null;
+  }
+
   @override
   void initState() {
     super.initState();
-    final nowIst = IstFormatter.nowIst();
-    _fuelDateDisplay = IstFormatter.formatDate(nowIst);
-    _fuelTimeDisplay = IstFormatter.formatTime(nowIst);
+    _selectedIstDateTime = IstFormatter.nowIst();
+    _dateCtrl.text = IstFormatter.formatDate(_selectedIstDateTime);
+    _timeCtrl.text = IstFormatter.formatTime(_selectedIstDateTime);
 
     final assignedId = widget.vehicle.assignedDriverId;
     if (assignedId != null) {
@@ -77,11 +97,63 @@ class _FuelEntryScreenState extends ConsumerState<FuelEntryScreen> {
 
   @override
   void dispose() {
+    _dateCtrl.dispose();
+    _timeCtrl.dispose();
     _odometerCtrl.dispose();
     _quantityCtrl.dispose();
     _amountCtrl.dispose();
     _remarksCtrl.dispose();
     super.dispose();
+  }
+
+  Future<void> _pickDate() async {
+    final nowIst = IstFormatter.nowIst();
+    final todayDate = DateTime(nowIst.year, nowIst.month, nowIst.day);
+    final initial = DateTime(
+      _selectedIstDateTime.year,
+      _selectedIstDateTime.month,
+      _selectedIstDateTime.day,
+    );
+    final picked = await showDatePicker(
+      context: context,
+      initialDate: initial.isAfter(todayDate) ? todayDate : initial,
+      firstDate: DateTime(2024, 1, 1),
+      lastDate: todayDate,
+    );
+    if (picked == null || !mounted) return;
+    setState(() {
+      _selectedIstDateTime = DateTime.utc(
+        picked.year,
+        picked.month,
+        picked.day,
+        _selectedIstDateTime.hour,
+        _selectedIstDateTime.minute,
+        _selectedIstDateTime.second,
+      );
+      _dateCtrl.text = IstFormatter.formatDate(_selectedIstDateTime);
+    });
+  }
+
+  Future<void> _pickTime() async {
+    final picked = await showTimePicker(
+      context: context,
+      initialTime: TimeOfDay(
+        hour: _selectedIstDateTime.hour,
+        minute: _selectedIstDateTime.minute,
+      ),
+    );
+    if (picked == null || !mounted) return;
+    setState(() {
+      _selectedIstDateTime = DateTime.utc(
+        _selectedIstDateTime.year,
+        _selectedIstDateTime.month,
+        _selectedIstDateTime.day,
+        picked.hour,
+        picked.minute,
+        0,
+      );
+      _timeCtrl.text = IstFormatter.formatTime(_selectedIstDateTime);
+    });
   }
 
   void _recomputePreview() {
@@ -172,7 +244,7 @@ class _FuelEntryScreenState extends ConsumerState<FuelEntryScreen> {
   }
 
   Future<void> _submit(AppStrings s) async {
-    final activeHoliday = widget.todayHoliday ?? ref.read(bootstrapProvider).valueOrNull?.todayHoliday;
+    final activeHoliday = _resolveBlockingHoliday(ref.read(bootstrapProvider).valueOrNull);
     if (activeHoliday != null) {
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
@@ -202,7 +274,8 @@ class _FuelEntryScreenState extends ConsumerState<FuelEntryScreen> {
       return;
     }
 
-    final odometerKm = int.parse(_odometerCtrl.text.trim());
+    final rawOdo = _odometerCtrl.text.trim();
+    final int? odometerKm = rawOdo.isEmpty ? null : int.parse(rawOdo);
     final litres = double.parse(_quantityCtrl.text.trim());
     final amountInr = double.parse(_amountCtrl.text.trim());
 
@@ -219,6 +292,7 @@ class _FuelEntryScreenState extends ConsumerState<FuelEntryScreen> {
             fuelQuantityLitres: litres,
             fuelAmountInr: amountInr,
             localReceiptPath: _compressedReceiptPath!,
+            capturedIstDateTime: _selectedIstDateTime,
             remarks: _remarksCtrl.text,
             onUploadProgress: (progress) {
               if (mounted) {
@@ -258,7 +332,7 @@ class _FuelEntryScreenState extends ConsumerState<FuelEntryScreen> {
     final lang = ref.watch(localeProvider);
     final s = AppStrings(lang);
     final prevOdo = widget.vehicle.latestOdometerKm;
-    final activeHoliday = widget.todayHoliday ?? ref.watch(bootstrapProvider).valueOrNull?.todayHoliday;
+    final activeHoliday = _resolveBlockingHoliday(ref.watch(bootstrapProvider).valueOrNull);
     final isBlockedByHoliday = activeHoliday != null;
 
     return Scaffold(
@@ -377,32 +451,61 @@ class _FuelEntryScreenState extends ConsumerState<FuelEntryScreen> {
               ),
               const SizedBox(height: 12),
 
-              // Auto Date & Time (IST)
+              // Date & Time (IST) - editable for backdated entries
               Row(
                 children: [
                   Expanded(
                     child: TextFormField(
-                      initialValue: _fuelDateDisplay,
+                      controller: _dateCtrl,
                       readOnly: true,
+                      onTap: _submitting ? null : _pickDate,
                       decoration: InputDecoration(
                         labelText: '${s.t('date')} (IST)',
                         prefixIcon: const Icon(Icons.calendar_today_outlined, size: 18),
+                        suffixIcon: const Icon(Icons.edit_calendar, size: 18),
                       ),
                     ),
                   ),
                   const SizedBox(width: 10),
                   Expanded(
                     child: TextFormField(
-                      initialValue: _fuelTimeDisplay,
+                      controller: _timeCtrl,
                       readOnly: true,
+                      onTap: _submitting ? null : _pickTime,
                       decoration: InputDecoration(
                         labelText: '${s.t('time')} (IST)',
                         prefixIcon: const Icon(Icons.access_time, size: 18),
+                        suffixIcon: const Icon(Icons.schedule, size: 18),
                       ),
                     ),
                   ),
                 ],
               ),
+              if (!_isTodaySelected) ...[
+                const SizedBox(height: 8),
+                Container(
+                  padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+                  decoration: BoxDecoration(
+                    color: AppColors.schoolYellow.withValues(alpha: 0.25),
+                    borderRadius: BorderRadius.circular(8),
+                    border: Border.all(color: AppColors.schoolYellow),
+                  ),
+                  child: Row(
+                    children: [
+                      const Icon(Icons.history, size: 16, color: AppColors.primaryBlue),
+                      const SizedBox(width: 6),
+                      Text(
+                        '${s.t('backdate_entry')}: ${_dateCtrl.text}',
+                        style: const TextStyle(
+                          fontSize: 12,
+                          fontWeight: FontWeight.w700,
+                          color: AppColors.primaryBlue,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ],
               const SizedBox(height: 12),
 
               // Previous Reading (read-only indicator) & Current Reading
@@ -424,14 +527,20 @@ class _FuelEntryScreenState extends ConsumerState<FuelEntryScreen> {
                 inputFormatters: [FilteringTextInputFormatter.digitsOnly],
                 onChanged: (_) => _recomputePreview(),
                 decoration: InputDecoration(
-                  labelText: '${s.t('current_reading')} (km) *',
+                  labelText: _isOdometerOptional
+                      ? '${s.t('current_reading')} (km) (${s.t('optional')})'
+                      : '${s.t('current_reading')} (km) *',
                   prefixIcon: const Icon(Icons.speed),
                 ),
                 validator: (val) {
-                  if (val == null || val.trim().isEmpty) return s.t('enter_odometer');
-                  final parsed = int.tryParse(val.trim());
+                  final trimmed = val?.trim() ?? '';
+                  if (trimmed.isEmpty) {
+                    return _isOdometerOptional ? null : s.t('enter_odometer');
+                  }
+                  final parsed = int.tryParse(trimmed);
                   if (parsed == null || parsed < 0) return s.t('invalid_odometer');
-                  if (prevOdo != null &&
+                  if (_isTodaySelected &&
+                      prevOdo != null &&
                       parsed < prevOdo &&
                       widget.rules.strictBlockLowerOdometer) {
                     return '${s.t('odometer_lower_err')} ($prevOdo km)';

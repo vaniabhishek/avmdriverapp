@@ -4,14 +4,19 @@ import '../constants/app_colors.dart';
 
 enum LegalDocumentType { privacyPolicy, termsAndConditions }
 
+/// Base URL for the public GitHub Pages legal documents repository.
+/// Hosted at: https://github.com/vaniabhishek/anshul-drive-legal
+const String _legalBaseUrl = 'https://vaniabhishek.github.io/anshul-drive-legal';
+
 Future<void> showLegalDocumentDialog(
   BuildContext context, {
   required LegalDocumentType type,
 }) {
   final isPrivacy = type == LegalDocumentType.privacyPolicy;
   final title = isPrivacy ? 'Privacy Policy' : 'Terms & Conditions';
-  final urlPath = isPrivacy ? '/privacy-policy' : '/terms-and-conditions';
-  final publicUrl = AppConfig.apiBaseUrl.replaceFirst(RegExp(r'/api/v1/?$'), '') + urlPath;
+  final publicUrl = isPrivacy
+      ? '$_legalBaseUrl/privacy-policy.html'
+      : '$_legalBaseUrl/terms.html';
 
   return showDialog<void>(
     context: context,

@@ -11,7 +11,7 @@ class LocalFuelQueueRecord {
   final String capturedAtIso;
   final String fuelDateDisplay;
   final String fuelTimeDisplay;
-  final int odometerKm;
+  final int? odometerKm;
   final double fuelQuantityLitres;
   final double fuelAmountInr;
   final String localReceiptPath;
@@ -50,7 +50,7 @@ class LocalFuelQueueRecord {
         'captured_at_iso': capturedAtIso,
         'fuel_date_display': fuelDateDisplay,
         'fuel_time_display': fuelTimeDisplay,
-        'odometer_km': odometerKm,
+        'odometer_km': odometerKm ?? -1,
         'fuel_quantity_litres': fuelQuantityLitres,
         'fuel_amount_inr': fuelAmountInr,
         'local_receipt_path': localReceiptPath,
@@ -62,6 +62,7 @@ class LocalFuelQueueRecord {
       };
 
   factory LocalFuelQueueRecord.fromMap(Map<String, dynamic> map) {
+    final rawOdo = (map['odometer_km'] as num).toInt();
     return LocalFuelQueueRecord(
       clientTransactionId: map['client_transaction_id'] as String,
       vehicleId: map['vehicle_id'] as String,
@@ -71,7 +72,7 @@ class LocalFuelQueueRecord {
       capturedAtIso: map['captured_at_iso'] as String,
       fuelDateDisplay: map['fuel_date_display'] as String,
       fuelTimeDisplay: map['fuel_time_display'] as String,
-      odometerKm: (map['odometer_km'] as num).toInt(),
+      odometerKm: rawOdo < 0 ? null : rawOdo,
       fuelQuantityLitres: (map['fuel_quantity_litres'] as num).toDouble(),
       fuelAmountInr: (map['fuel_amount_inr'] as num).toDouble(),
       localReceiptPath: map['local_receipt_path'] as String,

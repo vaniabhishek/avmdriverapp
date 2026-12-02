@@ -38,7 +38,7 @@ const createFuelRecordSchema = z
     vehicleId: z.string().uuid(),
     driverId: z.string().uuid().optional(),
     capturedAt: z.string().datetime().optional(),
-    odometerKm: z.number().int().nonnegative().max(9_999_999),
+    odometerKm: z.number().int().nonnegative().max(9_999_999).nullable().optional(),
     fuelQuantityLitres: z.number().positive().max(2000),
     fuelAmountInr: z.number().positive().max(500_000),
     receiptUploadId: z.string().uuid(),
@@ -52,7 +52,7 @@ const adminCreateHistoricalSchema = z
     vehicleId: z.string().uuid(),
     fuelDateIso: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
     fuelTimeSql: z.string().regex(/^\d{2}:\d{2}(:\d{2})?$/).default('12:00:00'),
-    odometerKm: z.number().int().nonnegative().max(9_999_999),
+    odometerKm: z.number().int().nonnegative().max(9_999_999).nullable().optional(),
     fuelQuantityLitres: z.number().positive().max(2000),
     fuelAmountInr: z.number().positive().max(500_000),
     receiptUploadId: z.string().uuid().optional(),
@@ -155,16 +155,25 @@ async function createOrReplayFuelRecord(ctx: FuelCreationContext): Promise<{
   const vehicleRes = await db.query<{
     id: string;
     vehicle_name: string;
+    vehicle_category: string;
     status: string;
     assigned_driver_id: string | null;
     tank_capacity_litres: string | null;
   }>(
-    'SELECT id, vehicle_name, status, assigned_driver_id, tank_capacity_litres::text FROM vehicles WHERE id = $1',
+    'SELECT id, vehicle_name, vehicle_category, status, assigned_driver_id, tank_capacity_litres::text FROM vehicles WHERE id = $1',
     [input.vehicleId]
   );
   const vehicle = vehicleRes.rows[0];
   if (!vehicle || vehicle.status !== 'ACTIVE') {
     throw new AppError(400, 'INVALID_VEHICLE', 'Selected vehicle is unavailable or inactive.');
+  }
+
+  const isForceVehicle =
+    (vehicle.vehicle_category ?? '').toLowerCase().includes('force') ||
+    (vehicle.vehicle_name ?? '').toLowerCase().includes('force');
+  const odometerProvided = input.odometerKm !== undefined && input.odometerKm !== null;
+  if (!odometerProvided && !isForceVehicle) {
+    throw new AppError(400, 'ODOMETER_REQUIRED', 'Odometer reading is required for this vehicle.');
   }
 
   // Vehicle has a fixed assigned driver; fallback to vehicle's assigned_driver_id
@@ -197,12 +206,7 @@ async function createOrReplayFuelRecord(ctx: FuelCreationContext): Promise<{
   // 3. Date/Time resolution & future-date validation (Asia/Kolkata)
   const serverNow = new Date();
   const todayIst = toIstParts(serverNow);
-  const capturedDate =
-    input.submissionSource === 'OFFLINE_SYNC' && input.capturedAt
-      ? new Date(input.capturedAt)
-      : settings.allowManualFuelDateEdit && input.capturedAt
-      ? new Date(input.capturedAt)
-      : serverNow;
+  const capturedDate = input.capturedAt ? new Date(input.capturedAt) : serverNow;
 
   const ist = toIstParts(capturedDate);
   if (ist.isoDate > todayIst.isoDate) {
@@ -231,24 +235,26 @@ async function createOrReplayFuelRecord(ctx: FuelCreationContext): Promise<{
   );
   const previousOdometerKm = prevRes.rows[0]?.odometer_km ?? null;
   const previousDateIso = prevRes.rows[0]?.fuel_date_ist ?? null;
+  const effectiveOdometerKm = odometerProvided ? input.odometerKm! : (previousOdometerKm ?? 0);
 
   if (
+    odometerProvided &&
     previousOdometerKm !== null &&
-    input.odometerKm < previousOdometerKm &&
+    effectiveOdometerKm < previousOdometerKm &&
     input.submissionSource === 'ONLINE' &&
     settings.strictBlockLowerOdometer
   ) {
     throw new AppError(
       400,
       'ODOMETER_LOWER_THAN_PREVIOUS',
-      `Current odometer (${input.odometerKm} km) cannot be lower than previous valid reading (${previousOdometerKm} km).`,
+      `Current odometer (${effectiveOdometerKm} km) cannot be lower than previous valid reading (${previousOdometerKm} km).`,
       [{ field: 'odometerKm', issue: `Must be >= ${previousOdometerKm}` }]
     );
   }
 
   const calendarConfig = await loadWorkingDayCalendarConfig(db);
   const metrics = computeFuelMetrics({
-    currentOdometerKm: input.odometerKm,
+    currentOdometerKm: effectiveOdometerKm,
     currentDateIso: ist.isoDate,
     currentLitres: input.fuelQuantityLitres,
     previousOdometerKm,
@@ -264,12 +270,16 @@ async function createOrReplayFuelRecord(ctx: FuelCreationContext): Promise<{
      WHERE vehicle_id = $1
        AND record_status <> 'CANCELLED'
        AND ABS(EXTRACT(EPOCH FROM (captured_at - $2::timestamptz))) <= $3 * 60
-       AND (odometer_km = $4 OR (fuel_quantity_litres = $5 AND fuel_amount_inr = $6))`,
+       AND (
+         ($4::boolean AND odometer_km = $5)
+         OR (fuel_quantity_litres = $6 AND fuel_amount_inr = $7)
+       )`,
     [
       input.vehicleId,
       capturedDate.toISOString(),
       settings.anomalyThresholds.duplicateWindowMinutes,
-      input.odometerKm,
+      odometerProvided,
+      effectiveOdometerKm,
       input.fuelQuantityLitres,
       input.fuelAmountInr,
     ]
@@ -285,8 +295,8 @@ async function createOrReplayFuelRecord(ctx: FuelCreationContext): Promise<{
   const entriesTodayForVehicle = Number(todayCountRes.rows[0]?.count ?? '0');
 
   const anomalies = evaluateFuelAnomalies({
-    odometerKm: input.odometerKm,
-    previousOdometerKm,
+    odometerKm: effectiveOdometerKm,
+    previousOdometerKm: odometerProvided ? previousOdometerKm : null,
     fuelQuantityLitres: input.fuelQuantityLitres,
     fuelAmountInr: input.fuelAmountInr,
     vehicleTankCapacityLitres: vehicle.tank_capacity_litres ? Number(vehicle.tank_capacity_litres) : null,
@@ -326,7 +336,7 @@ async function createOrReplayFuelRecord(ctx: FuelCreationContext): Promise<{
       ist.isoDate,
       ist.sqlTime,
       capturedDate.toISOString(),
-      input.odometerKm,
+      effectiveOdometerKm,
       metrics.previousOdometerKm,
       metrics.distanceTravelledKm,
       metrics.gapDays,
@@ -359,8 +369,9 @@ async function createOrReplayFuelRecord(ctx: FuelCreationContext): Promise<{
     );
   }
 
-  // Recalculate chain if an offline entry arrived chronologically earlier than newer entries
-  if (input.submissionSource === 'OFFLINE_SYNC') {
+  // Recalculate chain if an offline or backdated entry arrived chronologically earlier than newer entries
+  const isBackdated = ist.isoDate < todayIst.isoDate;
+  if (input.submissionSource === 'OFFLINE_SYNC' || isBackdated) {
     await recalculateVehicleChain(db, input.vehicleId);
   }
 
@@ -375,7 +386,8 @@ async function createOrReplayFuelRecord(ctx: FuelCreationContext): Promise<{
       transactionCode,
       vehicleId: vehicle.id,
       vehicleName: vehicle.vehicle_name,
-      odometerKm: input.odometerKm,
+      odometerKm: effectiveOdometerKm,
+      odometerProvided,
       fuelQuantityLitres: input.fuelQuantityLitres,
       fuelAmountInr: input.fuelAmountInr,
       gapDays: metrics.gapDays,
@@ -396,7 +408,7 @@ async function createOrReplayFuelRecord(ctx: FuelCreationContext): Promise<{
       driverName: driver.full_name,
       fuelDateIst: ist.displayDate,
       fuelTimeIst: ist.displayTime,
-      odometerKm: input.odometerKm,
+      odometerKm: effectiveOdometerKm,
       previousOdometerKm: metrics.previousOdometerKm,
       distanceTravelledKm: metrics.distanceTravelledKm,
       gapDays: metrics.gapDays,
@@ -416,7 +428,7 @@ async function createOrReplayFuelRecord(ctx: FuelCreationContext): Promise<{
       fuelTimeDisplay: ist.displayTime,
       fuelQuantityLitres: input.fuelQuantityLitres,
       fuelAmountInr: input.fuelAmountInr,
-      odometerKm: input.odometerKm,
+      odometerKm: effectiveOdometerKm,
       distanceTravelledKm: metrics.distanceTravelledKm,
       mileageKmPerLitre: metrics.mileageKmPerLitre,
       workingDayGapDays: metrics.gapDays,

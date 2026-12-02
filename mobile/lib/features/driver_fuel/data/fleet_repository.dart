@@ -32,20 +32,28 @@ class BootstrapData {
     final nowIst = IstFormatter.nowIst();
     final todayIso =
         '${nowIst.year.toString().padLeft(4, '0')}-${nowIst.month.toString().padLeft(2, '0')}-${nowIst.day.toString().padLeft(2, '0')}';
+    return blockingHolidayForVehicleOnDate(vehicleId, todayIso);
+  }
+
+  HolidayModel? blockingHolidayForVehicleOnDate(String vehicleId, String dateIso) {
+    final nowIst = IstFormatter.nowIst();
+    final todayIso =
+        '${nowIst.year.toString().padLeft(4, '0')}-${nowIst.month.toString().padLeft(2, '0')}-${nowIst.day.toString().padLeft(2, '0')}';
 
     for (final h in holidays) {
-      if (h.holidayDate == todayIso && h.vehicleId == vehicleId) {
+      if (h.holidayDate == dateIso && h.vehicleId == vehicleId) {
         if (h.isWorkingDayOverride) return null;
         return h.blockDriverEntry ? h : null;
       }
     }
-    if (todayHoliday != null &&
+    if (dateIso == todayIso &&
+        todayHoliday != null &&
         todayHoliday!.dayType == 'HOLIDAY' &&
         todayHoliday!.blockDriverEntry) {
       return todayHoliday;
     }
     for (final h in holidays) {
-      if (h.holidayDate == todayIso &&
+      if (h.holidayDate == dateIso &&
           h.vehicleId == null &&
           h.dayType == 'HOLIDAY' &&
           h.blockDriverEntry) {
@@ -148,16 +156,25 @@ class FleetRepository {
   Future<LocalFuelQueueRecord> submitFuelEntry({
     required VehicleModel vehicle,
     required DriverModel driver,
-    required int odometerKm,
+    int? odometerKm,
     required double fuelQuantityLitres,
     required double fuelAmountInr,
     required String localReceiptPath,
+    DateTime? capturedIstDateTime,
     String? remarks,
     void Function(double progress)? onUploadProgress,
   }) async {
     final clientTxId = _uuid.v4();
     final nowUtc = DateTime.now().toUtc();
-    final nowIst = IstFormatter.nowIst();
+    final effectiveIst = capturedIstDateTime ?? IstFormatter.nowIst();
+    final capturedUtc = DateTime.utc(
+      effectiveIst.year,
+      effectiveIst.month,
+      effectiveIst.day,
+      effectiveIst.hour,
+      effectiveIst.minute,
+      effectiveIst.second,
+    ).subtract(const Duration(hours: 5, minutes: 30));
 
     final initialRecord = LocalFuelQueueRecord(
       clientTransactionId: clientTxId,
@@ -165,9 +182,9 @@ class FleetRepository {
       vehicleName: vehicle.vehicleName,
       driverId: driver.id,
       driverName: driver.fullName,
-      capturedAtIso: nowUtc.toIso8601String(),
-      fuelDateDisplay: IstFormatter.formatDate(nowIst),
-      fuelTimeDisplay: IstFormatter.formatTime(nowIst),
+      capturedAtIso: capturedUtc.toIso8601String(),
+      fuelDateDisplay: IstFormatter.formatDate(effectiveIst),
+      fuelTimeDisplay: IstFormatter.formatTime(effectiveIst),
       odometerKm: odometerKm,
       fuelQuantityLitres: fuelQuantityLitres,
       fuelAmountInr: fuelAmountInr,

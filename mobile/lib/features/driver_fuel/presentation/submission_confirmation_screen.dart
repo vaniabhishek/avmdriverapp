@@ -68,7 +68,10 @@ class SubmissionConfirmationScreen extends ConsumerWidget {
                       _RowItem(label: s.t('vehicle'), value: record.vehicleName),
                       _RowItem(label: s.t('assigned_driver'), value: record.driverName),
                       _RowItem(label: s.t('date'), value: '${record.fuelDateDisplay} • ${record.fuelTimeDisplay}'),
-                      _RowItem(label: s.t('current_reading'), value: '${record.odometerKm} km'),
+                      _RowItem(
+                        label: s.t('current_reading'),
+                        value: record.odometerKm != null ? '${record.odometerKm} km' : s.t('not_entered'),
+                      ),
                       _RowItem(label: s.t('fuel_quantity'), value: '${record.fuelQuantityLitres.toStringAsFixed(2)} L'),
                       _RowItem(label: s.t('fuel_amount'), value: IstFormatter.formatInr(record.fuelAmountInr)),
                     ],

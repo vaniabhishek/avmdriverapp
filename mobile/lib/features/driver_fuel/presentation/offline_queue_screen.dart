@@ -83,7 +83,7 @@ class _OfflineQueueScreenState extends ConsumerState<OfflineQueueScreen> {
                       const SizedBox(height: 6),
                       Text('${item.driverName} • ${item.fuelDateDisplay} ${item.fuelTimeDisplay}'),
                       Text(
-                        '${item.odometerKm} km • ${item.fuelQuantityLitres.toStringAsFixed(2)} L • ${IstFormatter.formatInr(item.fuelAmountInr)}',
+                        '${item.odometerKm != null ? '${item.odometerKm} km' : s.t('not_entered')} • ${item.fuelQuantityLitres.toStringAsFixed(2)} L • ${IstFormatter.formatInr(item.fuelAmountInr)}',
                         style: const TextStyle(fontWeight: FontWeight.w600),
                       ),
                       if (item.lastError != null && item.syncStatus != 'SYNCED_SUCCESSFULLY')

@@ -13,6 +13,12 @@ class VehicleModel {
   final int displayOrder;
   final int? latestOdometerKm;
 
+  bool get isForceVehicle {
+    final cat = vehicleCategory.toLowerCase();
+    final name = vehicleName.toLowerCase();
+    return cat.contains('force') || name.contains('force');
+  }
+
   const VehicleModel({
     required this.id,
     required this.vehicleCode,
