@@ -1,0 +1,17 @@
+{
+  "name": "Anshul – Drive App",
+  "short_name": "Anshul Drive",
+  "description": "Internal School Vehicle Fuel Management Application for Anshul Vidhya Mandir",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#F4F7FB",
+  "theme_color": "#0F3D73",
+  "icons": [
+    {
+      "src": "/school_logo.jpg",
+      "sizes": "512x512",
+      "type": "image/jpeg",
+      "purpose": "any maskable"
+    }
+  ]
+}

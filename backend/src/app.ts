@@ -74,7 +74,7 @@ export function createApp(deps: AppDependencies): Express {
              v.assigned_driver_id, d.full_name AS assigned_driver_name,
              v.display_order,
              (
-               SELECT fr.odometer_km
+               SELECT fr.odometer_km::float8
                FROM fuel_records fr
                WHERE fr.vehicle_id = v.id AND fr.record_status <> 'CANCELLED'
                ORDER BY fr.captured_at DESC, fr.created_at DESC

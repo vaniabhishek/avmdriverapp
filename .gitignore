@@ -33,3 +33,7 @@ mobile/android/app/release/
 *.iml
 .DS_Store
 Thumbs.db
+
+# Web PWA build artifacts
+web/node_modules/
+web/dist/
