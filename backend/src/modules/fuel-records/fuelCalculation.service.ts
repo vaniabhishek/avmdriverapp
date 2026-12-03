@@ -271,7 +271,7 @@ export function computeFuelMetrics(input: FuelRowMetricsInput): FuelRowMetrics {
     };
   }
 
-  const km = input.currentOdometerKm - input.previousOdometerKm;
+  const km = Number((input.currentOdometerKm - input.previousOdometerKm).toFixed(2));
   if (km < 0) {
     return {
       previousOdometerKm: input.previousOdometerKm,
@@ -422,10 +422,10 @@ export async function recalculateVehicleChain(
   const rowsRes = await db.query<{
     id: string;
     fuel_date_ist: string;
-    odometer_km: number;
+    odometer_km: string | number;
     fuel_quantity_litres: string;
   }>(
-    `SELECT id, fuel_date_ist::text, odometer_km, fuel_quantity_litres::text
+    `SELECT id, fuel_date_ist::text, odometer_km::text, fuel_quantity_litres::text
      FROM fuel_records
      WHERE vehicle_id = $1 AND record_status <> 'CANCELLED'
      ORDER BY fuel_date_ist ASC, fuel_time_ist ASC, captured_at ASC, created_at ASC`,
@@ -436,8 +436,9 @@ export async function recalculateVehicleChain(
   let prevDate: string | null = null;
 
   for (const row of rowsRes.rows) {
+    const currentOdo = Number(row.odometer_km);
     const metrics = computeFuelMetrics({
-      currentOdometerKm: row.odometer_km,
+      currentOdometerKm: currentOdo,
       currentDateIso: row.fuel_date_ist,
       currentLitres: Number(row.fuel_quantity_litres),
       previousOdometerKm: prevOdo,
@@ -463,7 +464,7 @@ export async function recalculateVehicleChain(
       ]
     );
 
-    prevOdo = row.odometer_km;
+    prevOdo = currentOdo;
     prevDate = row.fuel_date_ist;
   }
 }

@@ -84,14 +84,18 @@ async function generateBusWiseReportData(
 
   const calendarConfig = await loadWorkingDayCalendarConfig(db);
 
-  let prevOdo = prevRefRes.rows[0]?.odometer_km ?? null;
+  let prevOdo =
+    prevRefRes.rows[0]?.odometer_km !== undefined && prevRefRes.rows[0]?.odometer_km !== null
+      ? Number(prevRefRes.rows[0].odometer_km)
+      : null;
   let prevDate = prevRefRes.rows[0]?.fuel_date_ist ?? null;
 
   const rows = inRangeRes.rows.map((row, idx) => {
+    const currentOdo = Number(row.odometer_km);
     const litres = Number(row.fuel_quantity_litres);
     const amount = Number(row.fuel_amount_inr);
     const metrics = computeFuelMetrics({
-      currentOdometerKm: row.odometer_km,
+      currentOdometerKm: currentOdo,
       currentDateIso: row.fuel_date_ist,
       currentLitres: litres,
       previousOdometerKm: prevOdo,
@@ -105,7 +109,7 @@ async function generateBusWiseReportData(
       metrics.distanceTravelledKm !== null &&
       metrics.distanceTravelledKm > 0;
 
-    prevOdo = row.odometer_km;
+    prevOdo = currentOdo;
     prevDate = row.fuel_date_ist;
 
     return {
@@ -117,7 +121,7 @@ async function generateBusWiseReportData(
       gapDays: metrics.gapDays,
       gapBreakdown: metrics.gapBreakdown,
       previousReadingKm: metrics.previousOdometerKm,
-      currentReadingKm: row.odometer_km,
+      currentReadingKm: currentOdo,
       kilometres: metrics.distanceTravelledKm,
       fuelLitres: litres,
       averageKmPerLitre: metrics.mileageKmPerLitre,

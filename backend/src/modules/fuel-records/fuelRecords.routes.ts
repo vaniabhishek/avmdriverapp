@@ -38,7 +38,7 @@ const createFuelRecordSchema = z
     vehicleId: z.string().uuid(),
     driverId: z.string().uuid().optional(),
     capturedAt: z.string().datetime().optional(),
-    odometerKm: z.number().int().nonnegative().max(9_999_999).nullable().optional(),
+    odometerKm: z.number().nonnegative().max(9_999_999).nullable().optional(),
     fuelQuantityLitres: z.number().positive().max(2000),
     fuelAmountInr: z.number().positive().max(500_000),
     receiptUploadId: z.string().uuid(),
@@ -52,7 +52,7 @@ const adminCreateHistoricalSchema = z
     vehicleId: z.string().uuid(),
     fuelDateIso: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
     fuelTimeSql: z.string().regex(/^\d{2}:\d{2}(:\d{2})?$/).default('12:00:00'),
-    odometerKm: z.number().int().nonnegative().max(9_999_999).nullable().optional(),
+    odometerKm: z.number().nonnegative().max(9_999_999).nullable().optional(),
     fuelQuantityLitres: z.number().positive().max(2000),
     fuelAmountInr: z.number().positive().max(500_000),
     receiptUploadId: z.string().uuid().optional(),
@@ -64,7 +64,7 @@ const adminUpdateFuelRecordSchema = z
   .object({
     fuelDateIso: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(),
     fuelTimeSql: z.string().regex(/^\d{2}:\d{2}(:\d{2})?$/).optional(),
-    odometerKm: z.number().int().nonnegative().max(9_999_999).optional(),
+    odometerKm: z.number().nonnegative().max(9_999_999).optional(),
     fuelQuantityLitres: z.number().positive().max(2000).optional(),
     fuelAmountInr: z.number().positive().max(500_000).optional(),
     remarks: z.string().trim().max(500).nullable().optional(),
@@ -135,9 +135,11 @@ async function createOrReplayFuelRecord(ctx: FuelCreationContext): Promise<{
         driverName: row.driver_name,
         fuelDateIst: formatIsoDateToDisplay(row.fuel_date_ist),
         fuelTimeIst: formatSqlTimeToDisplay(row.fuel_time_ist),
-        odometerKm: row.odometer_km,
-        previousOdometerKm: row.previous_odometer_km,
-        distanceTravelledKm: row.distance_travelled_km,
+        odometerKm: Number(row.odometer_km),
+        previousOdometerKm:
+          row.previous_odometer_km !== null ? Number(row.previous_odometer_km) : null,
+        distanceTravelledKm:
+          row.distance_travelled_km !== null ? Number(row.distance_travelled_km) : null,
         gapDays: row.fuel_filling_gap_days,
         mileageKmPerLitre: row.mileage_km_per_litre ? Number(row.mileage_km_per_litre) : null,
         fuelQuantityLitres: Number(row.fuel_quantity_litres),
@@ -233,7 +235,10 @@ async function createOrReplayFuelRecord(ctx: FuelCreationContext): Promise<{
      LIMIT 1`,
     [input.vehicleId, ist.isoDate, ist.sqlTime, capturedDate.toISOString()]
   );
-  const previousOdometerKm = prevRes.rows[0]?.odometer_km ?? null;
+  const previousOdometerKm =
+    prevRes.rows[0]?.odometer_km !== undefined && prevRes.rows[0]?.odometer_km !== null
+      ? Number(prevRes.rows[0].odometer_km)
+      : null;
   const previousDateIso = prevRes.rows[0]?.fuel_date_ist ?? null;
   const effectiveOdometerKm = odometerProvided ? input.odometerKm! : (previousOdometerKm ?? 0);
 

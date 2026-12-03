@@ -11,7 +11,7 @@ class VehicleModel {
   final String? assignedDriverName;
   final String status;
   final int displayOrder;
-  final int? latestOdometerKm;
+  final double? latestOdometerKm;
 
   bool get isForceVehicle {
     final cat = vehicleCategory.toLowerCase();
@@ -49,7 +49,7 @@ class VehicleModel {
       assignedDriverName: json['assigned_driver_name'] as String?,
       status: json['status'] as String? ?? 'ACTIVE',
       displayOrder: (json['display_order'] as num?)?.toInt() ?? 100,
-      latestOdometerKm: (json['latest_odometer_km'] as num?)?.toInt(),
+      latestOdometerKm: (json['latest_odometer_km'] as num?)?.toDouble(),
     );
   }
 

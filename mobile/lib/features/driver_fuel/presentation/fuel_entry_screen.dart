@@ -47,7 +47,7 @@ class _FuelEntryScreenState extends ConsumerState<FuelEntryScreen> {
   String? _compressedReceiptPath;
   bool _submitting = false;
   double _uploadProgress = 0;
-  int? _calculatedDistanceKm;
+  double? _calculatedDistanceKm;
   double? _estimatedMileage;
 
   bool get _isOdometerOptional => widget.vehicle.isForceVehicle;
@@ -158,12 +158,12 @@ class _FuelEntryScreenState extends ConsumerState<FuelEntryScreen> {
 
   void _recomputePreview() {
     final prevOdo = widget.vehicle.latestOdometerKm;
-    final parsedOdo = int.tryParse(_odometerCtrl.text.trim());
+    final parsedOdo = double.tryParse(_odometerCtrl.text.trim());
     final parsedLitres = double.tryParse(_quantityCtrl.text.trim());
 
     setState(() {
       if (parsedOdo != null && prevOdo != null && parsedOdo >= prevOdo) {
-        _calculatedDistanceKm = parsedOdo - prevOdo;
+        _calculatedDistanceKm = double.parse((parsedOdo - prevOdo).toStringAsFixed(2));
         if (_calculatedDistanceKm! > 0 && parsedLitres != null && parsedLitres > 0) {
           _estimatedMileage = _calculatedDistanceKm! / parsedLitres;
         } else {
@@ -275,7 +275,7 @@ class _FuelEntryScreenState extends ConsumerState<FuelEntryScreen> {
     }
 
     final rawOdo = _odometerCtrl.text.trim();
-    final int? odometerKm = rawOdo.isEmpty ? null : int.parse(rawOdo);
+    final double? odometerKm = rawOdo.isEmpty ? null : double.parse(rawOdo);
     final litres = double.parse(_quantityCtrl.text.trim());
     final amountInr = double.parse(_amountCtrl.text.trim());
 
@@ -523,8 +523,10 @@ class _FuelEntryScreenState extends ConsumerState<FuelEntryScreen> {
 
               TextFormField(
                 controller: _odometerCtrl,
-                keyboardType: TextInputType.number,
-                inputFormatters: [FilteringTextInputFormatter.digitsOnly],
+                keyboardType: const TextInputType.numberWithOptions(decimal: true),
+                inputFormatters: [
+                  FilteringTextInputFormatter.allow(RegExp(r'^\d*\.?\d{0,2}')),
+                ],
                 onChanged: (_) => _recomputePreview(),
                 decoration: InputDecoration(
                   labelText: _isOdometerOptional
@@ -537,7 +539,7 @@ class _FuelEntryScreenState extends ConsumerState<FuelEntryScreen> {
                   if (trimmed.isEmpty) {
                     return _isOdometerOptional ? null : s.t('enter_odometer');
                   }
-                  final parsed = int.tryParse(trimmed);
+                  final parsed = double.tryParse(trimmed);
                   if (parsed == null || parsed < 0) return s.t('invalid_odometer');
                   if (_isTodaySelected &&
                       prevOdo != null &&

@@ -156,7 +156,7 @@ class FleetRepository {
   Future<LocalFuelQueueRecord> submitFuelEntry({
     required VehicleModel vehicle,
     required DriverModel driver,
-    int? odometerKm,
+    double? odometerKm,
     required double fuelQuantityLitres,
     required double fuelAmountInr,
     required String localReceiptPath,

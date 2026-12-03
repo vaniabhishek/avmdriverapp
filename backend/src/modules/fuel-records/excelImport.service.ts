@@ -298,7 +298,7 @@ export async function parseFuelImportWorkbook(buffer: Buffer): Promise<{
       fuelDateIso,
       fuelTimeSql,
       capturedAtIso,
-      odometerKm: Math.round(odoNum),
+      odometerKm: Number(odoNum.toFixed(2)),
       fuelQuantityLitres: Number(litresNum.toFixed(2)),
       fuelAmountInr: Number(amountInr.toFixed(2)),
       remarks: remarkParts.join(' | ').slice(0, 500),
@@ -364,8 +364,8 @@ export async function importFuelRecordsFromExcel(
       continue;
     }
 
-    const prevRes = await db.query<{ odometer_km: number; fuel_date_ist: string }>(
-      `SELECT odometer_km, fuel_date_ist::text
+    const prevRes = await db.query<{ odometer_km: string | number; fuel_date_ist: string }>(
+      `SELECT odometer_km::text, fuel_date_ist::text
        FROM fuel_records
        WHERE vehicle_id = $1
          AND record_status <> 'CANCELLED'
@@ -374,7 +374,10 @@ export async function importFuelRecordsFromExcel(
        LIMIT 1`,
       [vehicle.id, row.fuelDateIso, row.fuelTimeSql, row.capturedAtIso]
     );
-    const previousOdometerKm = prevRes.rows[0]?.odometer_km ?? null;
+    const previousOdometerKm =
+      prevRes.rows[0]?.odometer_km !== undefined && prevRes.rows[0]?.odometer_km !== null
+        ? Number(prevRes.rows[0].odometer_km)
+        : null;
     const previousDateIso = prevRes.rows[0]?.fuel_date_ist ?? null;
 
     const metrics = computeFuelMetrics({

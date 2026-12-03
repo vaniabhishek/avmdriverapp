@@ -262,8 +262,10 @@ class _AdminFuelRecordsScreenState extends ConsumerState<AdminFuelRecordsScreen>
                 const SizedBox(height: 8),
                 TextField(
                   controller: odoCtrl,
-                  keyboardType: TextInputType.number,
-                  inputFormatters: [FilteringTextInputFormatter.digitsOnly],
+                  keyboardType: const TextInputType.numberWithOptions(decimal: true),
+                  inputFormatters: [
+                    FilteringTextInputFormatter.allow(RegExp(r'^\d*\.?\d{0,2}')),
+                  ],
                   decoration: InputDecoration(labelText: '${s.t('current_reading')} (km) *'),
                 ),
                 const SizedBox(height: 8),
@@ -287,7 +289,7 @@ class _AdminFuelRecordsScreenState extends ConsumerState<AdminFuelRecordsScreen>
             TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Cancel')),
             ElevatedButton(
               onPressed: () async {
-                final odo = int.tryParse(odoCtrl.text.trim());
+                final odo = double.tryParse(odoCtrl.text.trim());
                 final qty = double.tryParse(qtyCtrl.text.trim());
                 final amt = double.tryParse(amtCtrl.text.trim());
                 if (odo == null || qty == null || qty <= 0 || amt == null || amt <= 0) return;
@@ -691,8 +693,10 @@ class _AdminFuelRecordDetailScreenState extends ConsumerState<AdminFuelRecordDet
               children: [
                 TextField(
                   controller: odoCtrl,
-                  keyboardType: TextInputType.number,
-                  inputFormatters: [FilteringTextInputFormatter.digitsOnly],
+                  keyboardType: const TextInputType.numberWithOptions(decimal: true),
+                  inputFormatters: [
+                    FilteringTextInputFormatter.allow(RegExp(r'^\d*\.?\d{0,2}')),
+                  ],
                   decoration: InputDecoration(labelText: '${s.t('current_reading')} (km)'),
                 ),
                 const SizedBox(height: 8),
@@ -731,7 +735,7 @@ class _AdminFuelRecordDetailScreenState extends ConsumerState<AdminFuelRecordDet
             ElevatedButton(
               onPressed: () async {
                 await ApiClient.dio.patch<void>('/fuel-records/${widget.recordId}', data: {
-                  'odometerKm': int.parse(odoCtrl.text.trim()),
+                  'odometerKm': double.parse(odoCtrl.text.trim()),
                   'fuelQuantityLitres': double.parse(qtyCtrl.text.trim()),
                   'fuelAmountInr': double.parse(amtCtrl.text.trim()),
                   'recordStatus': status,
