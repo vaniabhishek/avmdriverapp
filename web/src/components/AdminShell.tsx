@@ -149,8 +149,10 @@ export function AdminShell({ lang, bootstrap, onExitToDriver, onLockApp, onRefre
     alert('Admin Access Key updated.');
   }
 
-  const vehicleBreakdown: any[] = dash?.vehicleBreakdown ?? [];
-  const maxSpend = Math.max(1, ...vehicleBreakdown.map((v) => Number(v.spend_inr ?? 0)));
+  const vehicleExpenses: any[] = dash?.charts?.vehicleExpenses ?? [];
+  const monthlyExpenses: any[] = dash?.charts?.monthlyExpenses ?? [];
+  const recentTransactions: any[] = dash?.sections?.recentTransactions ?? [];
+  const maxSpend = Math.max(1, ...vehicleExpenses.map((v) => Number(v.amountInr ?? 0)));
 
   return (
     <div style={{ paddingBottom: 74 }}>
@@ -182,40 +184,59 @@ export function AdminShell({ lang, bootstrap, onExitToDriver, onLockApp, onRefre
           <div style={{ display: 'grid', gap: 10 }}>
             <div className="grid-2">
               <div className="card">
-                <div style={{ fontSize: 12, color: 'var(--muted)' }}>Total Spend</div>
+                <div style={{ fontSize: 12, color: 'var(--muted)' }}>Monthly Spend</div>
                 <div style={{ fontSize: 18, fontWeight: 800, color: 'var(--blue)' }}>
-                  {formatInr(dash?.summary?.totalSpendInr ?? 0)}
+                  {formatInr(dash?.kpis?.monthlyFuelExpensesInr ?? 0)}
                 </div>
               </div>
               <div className="card">
-                <div style={{ fontSize: 12, color: 'var(--muted)' }}>Total Fuel</div>
+                <div style={{ fontSize: 12, color: 'var(--muted)' }}>Monthly Fuel</div>
                 <div style={{ fontSize: 18, fontWeight: 800, color: 'var(--blue)' }}>
-                  {formatNum(dash?.summary?.totalLitres ?? 0)} L
+                  {formatNum(dash?.kpis?.totalFuelLitres ?? 0)} L
                 </div>
               </div>
               <div className="card">
-                <div style={{ fontSize: 12, color: 'var(--muted)' }}>Total Entries</div>
-                <div style={{ fontSize: 18, fontWeight: 800 }}>{dash?.summary?.totalEntries ?? 0}</div>
+                <div style={{ fontSize: 12, color: 'var(--muted)' }}>Active Vehicles / Drivers</div>
+                <div style={{ fontSize: 18, fontWeight: 800 }}>
+                  {dash?.kpis?.activeVehicles ?? 0} / {dash?.kpis?.totalDrivers ?? 0}
+                </div>
               </div>
               <div className="card">
-                <div style={{ fontSize: 12, color: 'var(--muted)' }}>Flagged</div>
-                <div style={{ fontSize: 18, fontWeight: 800, color: 'var(--amber)' }}>
-                  {dash?.summary?.flaggedCount ?? 0}
+                <div style={{ fontSize: 12, color: 'var(--muted)' }}>Today / Open Flags</div>
+                <div style={{ fontSize: 18, fontWeight: 800 }}>
+                  {dash?.kpis?.todaysEntries ?? 0} /{' '}
+                  <span style={{ color: 'var(--amber)' }}>{dash?.kpis?.flaggedTransactions ?? 0}</span>
                 </div>
               </div>
             </div>
 
-            {vehicleBreakdown.length > 0 && (
+            {monthlyExpenses.length > 0 && (
+              <div className="card">
+                <h4 style={{ margin: '0 0 8px' }}>Monthly Fuel Expenses</h4>
+                <div style={{ display: 'grid', gap: 6 }}>
+                  {monthlyExpenses.map((m, idx) => (
+                    <div key={idx} style={{ display: 'flex', justifyContent: 'space-between', fontSize: 13 }}>
+                      <strong>{m.month}</strong>
+                      <span>
+                        {formatNum(m.litres)} L • <strong>{formatInr(m.amountInr)}</strong>
+                      </span>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            )}
+
+            {vehicleExpenses.length > 0 && (
               <div className="card">
                 <h4 style={{ margin: '0 0 10px' }}>Vehicle-Wise Fuel Spend</h4>
                 <div style={{ display: 'grid', gap: 8 }}>
-                  {vehicleBreakdown.map((v, idx) => {
-                    const spend = Number(v.spend_inr ?? 0);
+                  {vehicleExpenses.map((v, idx) => {
+                    const spend = Number(v.amountInr ?? 0);
                     const pct = Math.min(100, Math.round((spend / maxSpend) * 100));
                     return (
                       <div key={idx} style={{ fontSize: 12 }}>
                         <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: 3 }}>
-                          <strong>{v.vehicle_name}</strong>
+                          <strong>{v.vehicleName} ({v.transactions})</strong>
                           <span>
                             {formatNum(v.litres)} L • {formatInr(spend)}
                           </span>
@@ -232,10 +253,10 @@ export function AdminShell({ lang, bootstrap, onExitToDriver, onLockApp, onRefre
 
             <div className="card">
               <h4 style={{ margin: '0 0 8px' }}>Recent Entries</h4>
-              {(dash?.recentEntries ?? []).length === 0 ? (
+              {recentTransactions.length === 0 ? (
                 <div style={{ color: 'var(--muted)', fontSize: 13 }}>No entries yet.</div>
               ) : (
-                (dash.recentEntries as any[]).map((r) => (
+                recentTransactions.map((r) => (
                   <div
                     key={r.id}
                     style={{

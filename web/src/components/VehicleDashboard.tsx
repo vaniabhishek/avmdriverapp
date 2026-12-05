@@ -1,6 +1,7 @@
 import { useMemo, useState } from 'react';
 import {
   Bus,
+  Calendar,
   CloudOff,
   Fuel,
   History,
@@ -66,6 +67,41 @@ export function VehicleDashboard({
         <div className="banner-warn" style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
           <CloudOff size={17} />
           <span>Offline Mode — cached fleet loaded. Entries will queue locally.</span>
+        </div>
+      )}
+
+      {bootstrap?.todayHoliday && (
+        <div className="banner-error" style={{ display: 'flex', gap: 8, alignItems: 'flex-start' }}>
+          <AlertTriangle size={18} style={{ flexShrink: 0, marginTop: 2 }} />
+          <div>
+            <strong>{t(lang, 'holiday_blocked_today')}</strong>
+            <div>
+              {lang === 'hi' && bootstrap.todayHoliday.title_hi
+                ? bootstrap.todayHoliday.title_hi
+                : bootstrap.todayHoliday.title}{' '}
+              ({bootstrap.todayHoliday.holidayDateDisplay}) — {t(lang, 'holiday_entry_disabled_msg')}
+            </div>
+          </div>
+        </div>
+      )}
+
+      {bootstrap && bootstrap.holidays.length > 0 && (
+        <div className="banner-warn" style={{ display: 'grid', gap: 6 }}>
+          <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+            <Calendar size={15} />
+            <span>{lang === 'hi' ? 'आगामी अवकाश / कैलेंडर' : 'Upcoming Holidays'}</span>
+          </div>
+          <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6 }}>
+            {bootstrap.holidays.slice(0, 6).map((h) => (
+              <span
+                key={h.id}
+                className={`badge ${h.isToday ? 'badge-red' : 'badge-amber'}`}
+                style={{ fontSize: 11 }}
+              >
+                {h.holidayDateDisplay} • {lang === 'hi' && h.title_hi ? h.title_hi : h.title}
+              </span>
+            ))}
+          </div>
         </div>
       )}
 
