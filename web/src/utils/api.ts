@@ -1,8 +1,10 @@
 import type { BootstrapPayload, Holiday, OfflineFuelRecord } from '../types';
 import { dataUrlToBlob } from './imageCompress';
 
-export const API_BASE_URL =
-  import.meta.env.VITE_API_BASE_URL || 'https://avmdriverapp.onrender.com/api/v1';
+const rawApiUrl = (import.meta.env.VITE_API_BASE_URL || '').trim();
+export const API_BASE_URL = /^https?:\/\//i.test(rawApiUrl)
+  ? rawApiUrl.replace(/\/+$/, '')
+  : 'https://avmdriverapp.onrender.com/api/v1';
 
 const ADMIN_TOKEN_KEY = 'anshul_admin_token';
 const ADMIN_USER_KEY = 'anshul_admin_user';
@@ -197,7 +199,11 @@ export async function syncAllOfflineEntries(): Promise<number> {
   return synced;
 }
 
-export function matchesOfflinePinDigest(pin: string): boolean {
+export function saveCachedPinDigest(pin: string): void {
+  localStorage.setItem('anshul_cached_pin_digest', computePinDigest(pin));
+}
+
+export function computePinDigest(pin: string): string {
   const input = `AVM:${pin.trim()}:PIN`;
   let h = 0xcbf29ce484222325n;
   const prime = 0x100000001b3n;
@@ -205,5 +211,12 @@ export function matchesOfflinePinDigest(pin: string): boolean {
   for (let i = 0; i < input.length; i++) {
     h = ((h ^ BigInt(input.charCodeAt(i))) * prime) & mask;
   }
-  return h === 0x91eda4dd050926fen;
+  return h.toString(16);
+}
+
+export function matchesOfflinePinDigest(pin: string): boolean {
+  const digest = computePinDigest(pin);
+  const cached = localStorage.getItem('anshul_cached_pin_digest');
+  if (cached) return digest === cached;
+  return digest === '91eda4dd050926fe';
 }

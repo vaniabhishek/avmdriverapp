@@ -144,6 +144,10 @@ export function App() {
           lang={lang}
           bootstrap={bootstrap}
           onExitToDriver={() => setScreen({ name: 'DASHBOARD' })}
+          onLockApp={() => {
+            setUnlocked(false);
+            setScreen({ name: 'DASHBOARD' });
+          }}
           onRefreshBootstrap={() => void refreshBootstrap()}
         />
       )}

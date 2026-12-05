@@ -15,4 +15,7 @@ class AppConfig {
   static const String schoolTagline = 'Learn | Lead | Shine';
   static const String appTitle = 'Anshul – Drive App';
   static const String logoAssetPath = 'assets/images/school_logo.jpg';
+  static const String appVersionName = '1.0.1';
+  static const int appVersionCode = 2;
+  static const String appVersionDisplay = 'v$appVersionName (Build $appVersionCode)';
 }

@@ -12,52 +12,44 @@ import {
   Truck,
   CheckCheck,
   Trash2,
+  Lock,
+  Activity,
 } from 'lucide-react';
 import type { BootstrapPayload, Lang } from '../types';
-import { apiDownloadBlob, apiRequest, clearAdminSession, getAdminUsername } from '../utils/api';
-import { formatInr, formatIstDateInput, formatNum, getIstNow } from '../utils/ist';
+import { apiRequest, clearAdminSession, getAdminUsername, setPinUnlocked } from '../utils/api';
+import { formatInr, formatNum } from '../utils/ist';
 import { t } from '../utils/strings';
+import { AdminFleetTab } from './AdminFleetTab';
+import { AdminHolidaysTab } from './AdminHolidaysTab';
 import { AdminRecordsTab } from './AdminRecordsTab';
+import { AdminReportsTab } from './AdminReportsTab';
+import { LegalModal } from './LegalModal';
 
 interface Props {
   lang: Lang;
   bootstrap: BootstrapPayload | null;
   onExitToDriver: () => void;
+  onLockApp: () => void;
   onRefreshBootstrap: () => void;
 }
 
 type AdminTab = 'HOME' | 'RECORDS' | 'FLEET' | 'ALERTS' | 'REPORTS' | 'MORE';
-type MoreSubTab = 'MENU' | 'HOLIDAYS' | 'NOTIFS' | 'SETTINGS';
+type MoreSubTab = 'MENU' | 'HOLIDAYS' | 'NOTIFS' | 'AUDIT' | 'SETTINGS';
 
-export function AdminShell({ lang, bootstrap, onExitToDriver, onRefreshBootstrap }: Props) {
+export function AdminShell({ lang, bootstrap, onExitToDriver, onLockApp, onRefreshBootstrap }: Props) {
   const [tab, setTab] = useState<AdminTab>('HOME');
   const [moreSub, setMoreSub] = useState<MoreSubTab>('MENU');
   const [unreadCount, setUnreadCount] = useState(0);
 
-  // Dashboard state
   const [dash, setDash] = useState<any | null>(null);
-  // Fleet state
-  const [vehicles, setVehicles] = useState<any[]>([]);
-  const [drivers, setDrivers] = useState<any[]>([]);
-  // Alerts state
   const [alerts, setAlerts] = useState<any[]>([]);
-  // Reports state
-  const [repFrom, setRepFrom] = useState(() => {
-    const now = getIstNow();
-    return `${now.getUTCFullYear()}-${String(now.getUTCMonth() + 1).padStart(2, '0')}-01`;
-  });
-  const [repTo, setRepTo] = useState(() => formatIstDateInput(getIstNow()));
-  const [repVehicleId, setRepVehicleId] = useState('');
-  const [busReport, setBusReport] = useState<any | null>(null);
-  // Holidays state
-  const [holidays, setHolidays] = useState<any[]>([]);
-  const [holDate, setHolDate] = useState(() => formatIstDateInput(getIstNow()));
-  const [holTitle, setHolTitle] = useState('');
-  // Notifications state
   const [notifs, setNotifs] = useState<any[]>([]);
-  // Settings state
-  const [settings, setSettings] = useState<Record<string, any>>({});
+  const [auditLogs, setAuditLogs] = useState<any[]>([]);
+  const [settingsList, setSettingsList] = useState<any[]>([]);
   const [newPin, setNewPin] = useState('');
+  const [curAdminKey, setCurAdminKey] = useState('');
+  const [newAdminKey, setNewAdminKey] = useState('');
+  const [legal, setLegal] = useState<'privacy' | 'terms' | null>(null);
 
   async function refreshUnread() {
     try {
@@ -80,26 +72,20 @@ export function AdminShell({ lang, bootstrap, onExitToDriver, onRefreshBootstrap
   useEffect(() => {
     if (tab === 'HOME') {
       apiRequest('/reports/dashboard', { auth: true }).then(setDash).catch(() => {});
-    } else if (tab === 'FLEET') {
-      Promise.all([
-        apiRequest<any[]>('/vehicles', { auth: true }),
-        apiRequest<any[]>('/drivers', { auth: true }),
-      ])
-        .then(([v, d]) => {
-          setVehicles(v);
-          setDrivers(d);
-        })
-        .catch(() => {});
     } else if (tab === 'ALERTS') {
-      apiRequest<any>('/anomalies?status=UNDER_REVIEW', { auth: true })
-        .then((res) => setAlerts(Array.isArray(res) ? res : res?.records ?? []))
+      apiRequest<any[]>('/anomalies?resolutionStatus=OPEN', { auth: true })
+        .then((res) => setAlerts(Array.isArray(res) ? res : []))
         .catch(() => {});
-    } else if (tab === 'MORE' && moreSub === 'HOLIDAYS') {
-      apiRequest<any[]>('/holidays', { auth: true }).then(setHolidays).catch(() => {});
     } else if (tab === 'MORE' && moreSub === 'NOTIFS') {
       void refreshUnread();
+    } else if (tab === 'MORE' && moreSub === 'AUDIT') {
+      apiRequest<any[]>('/audit-logs?limit=40', { auth: true })
+        .then((res) => setAuditLogs(Array.isArray(res) ? res : []))
+        .catch(() => {});
     } else if (tab === 'MORE' && moreSub === 'SETTINGS') {
-      apiRequest<Record<string, any>>('/settings', { auth: true }).then(setSettings).catch(() => {});
+      apiRequest<any[]>('/settings', { auth: true })
+        .then((res) => setSettingsList(Array.isArray(res) ? res : []))
+        .catch(() => {});
     }
   }, [tab, moreSub]);
 
@@ -113,29 +99,17 @@ export function AdminShell({ lang, bootstrap, onExitToDriver, onRefreshBootstrap
     onExitToDriver();
   }
 
-  async function resolveAlert(id: string, status: 'VERIFIED' | 'CANCELLED') {
-    await apiRequest(`/anomalies/${id}/review`, {
+  async function reviewAnomaly(flagId: string, resolutionStatus: 'RESOLVED' | 'DISMISSED') {
+    const remarks = prompt('Review remarks (optional):') ?? undefined;
+    await apiRequest(`/anomalies/${flagId}/review`, {
       method: 'PATCH',
       auth: true,
-      body: JSON.stringify({ recordStatus: status }),
+      body: JSON.stringify({
+        resolutionStatus,
+        ...(remarks?.trim() ? { reviewRemarks: remarks.trim() } : {}),
+      }),
     });
-    setAlerts((prev) => prev.filter((a) => a.id !== id));
-  }
-
-  async function loadBusReport() {
-    const vid = repVehicleId || bootstrap?.vehicles[0]?.id;
-    if (!vid) return;
-    const res = await apiRequest(`/reports/bus-wise?vehicleId=${vid}&from=${repFrom}&to=${repTo}`, {
-      auth: true,
-    });
-    setBusReport(res);
-  }
-
-  async function exportReport(format: 'pdf' | 'xlsx' | 'csv') {
-    const vid = repVehicleId || bootstrap?.vehicles[0]?.id;
-    const qs = new URLSearchParams({ from: repFrom, to: repTo, format, reportType: 'bus' });
-    if (vid) qs.set('vehicleId', vid);
-    await apiDownloadBlob(`/reports/export?${qs.toString()}`, `anshul-fuel-report.${format}`);
+    setAlerts((prev) => prev.filter((a) => a.id !== flagId));
   }
 
   async function toggleSetting(key: string, val: boolean) {
@@ -144,7 +118,9 @@ export function AdminShell({ lang, bootstrap, onExitToDriver, onRefreshBootstrap
       auth: true,
       body: JSON.stringify({ [key]: val }),
     });
-    setSettings((prev) => ({ ...prev, [key]: val }));
+    setSettingsList((prev) =>
+      prev.map((s) => (s.setting_key === key ? { ...s, setting_value: val } : s))
+    );
     onRefreshBootstrap();
   }
 
@@ -157,8 +133,24 @@ export function AdminShell({ lang, bootstrap, onExitToDriver, onRefreshBootstrap
       body: JSON.stringify({ newPin: newPin.trim() }),
     });
     setNewPin('');
-    alert('App Access PIN updated.');
+    alert('School App Access PIN updated.');
   }
+
+  async function updateAdminKey(e: React.FormEvent) {
+    e.preventDefault();
+    if (!curAdminKey.trim() || newAdminKey.trim().length < 6) return;
+    await apiRequest('/auth/admin/change-key', {
+      method: 'POST',
+      auth: true,
+      body: JSON.stringify({ currentKey: curAdminKey.trim(), newKey: newAdminKey.trim() }),
+    });
+    setCurAdminKey('');
+    setNewAdminKey('');
+    alert('Admin Access Key updated.');
+  }
+
+  const vehicleBreakdown: any[] = dash?.vehicleBreakdown ?? [];
+  const maxSpend = Math.max(1, ...vehicleBreakdown.map((v) => Number(v.spend_inr ?? 0)));
 
   return (
     <div style={{ paddingBottom: 74 }}>
@@ -167,7 +159,7 @@ export function AdminShell({ lang, bootstrap, onExitToDriver, onRefreshBootstrap
           <div style={{ fontSize: 13, fontWeight: 700, color: 'var(--muted)' }}>
             Admin: <strong>{getAdminUsername()}</strong>
           </div>
-          <div style={{ display: 'flex', gap: 8 }}>
+          <div style={{ display: 'flex', gap: 6 }}>
             <button
               className="btn btn-outline btn-sm"
               onClick={() => {
@@ -213,6 +205,31 @@ export function AdminShell({ lang, bootstrap, onExitToDriver, onRefreshBootstrap
               </div>
             </div>
 
+            {vehicleBreakdown.length > 0 && (
+              <div className="card">
+                <h4 style={{ margin: '0 0 10px' }}>Vehicle-Wise Fuel Spend</h4>
+                <div style={{ display: 'grid', gap: 8 }}>
+                  {vehicleBreakdown.map((v, idx) => {
+                    const spend = Number(v.spend_inr ?? 0);
+                    const pct = Math.min(100, Math.round((spend / maxSpend) * 100));
+                    return (
+                      <div key={idx} style={{ fontSize: 12 }}>
+                        <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: 3 }}>
+                          <strong>{v.vehicle_name}</strong>
+                          <span>
+                            {formatNum(v.litres)} L • {formatInr(spend)}
+                          </span>
+                        </div>
+                        <div style={{ height: 8, background: '#e2e8f0', borderRadius: 6, overflow: 'hidden' }}>
+                          <div style={{ width: `${pct}%`, height: '100%', background: 'var(--blue)' }} />
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              </div>
+            )}
+
             <div className="card">
               <h4 style={{ margin: '0 0 8px' }}>Recent Entries</h4>
               {(dash?.recentEntries ?? []).length === 0 ? (
@@ -244,59 +261,40 @@ export function AdminShell({ lang, bootstrap, onExitToDriver, onRefreshBootstrap
 
         {tab === 'RECORDS' && <AdminRecordsTab lang={lang} vehicles={bootstrap?.vehicles ?? []} />}
 
-        {tab === 'FLEET' && (
-          <div style={{ display: 'grid', gap: 10 }}>
-            <h3 style={{ margin: 0 }}>Fleet ({vehicles.length})</h3>
-            {vehicles.map((v) => (
-              <div className="card" key={v.id}>
-                <div style={{ display: 'flex', justifyContent: 'space-between' }}>
-                  <strong>{v.vehicle_name}</strong>
-                  <span className="badge badge-blue">{v.vehicle_category}</span>
-                </div>
-                <div style={{ fontSize: 13, color: 'var(--muted)', marginTop: 4 }}>
-                  Driver: {v.assigned_driver_name ?? 'Unassigned'} • Latest Odo:{' '}
-                  {v.latest_odometer_km !== null ? `${formatNum(v.latest_odometer_km)} km` : 'N/A'}
-                </div>
-              </div>
-            ))}
-            <h3 style={{ margin: '8px 0 0' }}>Drivers ({drivers.length})</h3>
-            {drivers.map((d) => (
-              <div className="card" key={d.id}>
-                <strong>{d.full_name}</strong> ({d.driver_code})
-                <div style={{ fontSize: 12, color: 'var(--muted)' }}>
-                  Vehicle: {d.assigned_vehicle_name ?? 'Unassigned'} • {d.status}
-                </div>
-              </div>
-            ))}
-          </div>
-        )}
+        {tab === 'FLEET' && <AdminFleetTab onChanged={onRefreshBootstrap} />}
 
         {tab === 'ALERTS' && (
           <div style={{ display: 'grid', gap: 10 }}>
             <h3 style={{ margin: 0 }}>Flagged Review ({alerts.length})</h3>
             {alerts.length === 0 ? (
               <div className="card" style={{ textAlign: 'center', color: 'var(--muted)' }}>
-                No flagged entries pending review.
+                No open anomaly flags pending review.
               </div>
             ) : (
               alerts.map((a) => (
                 <div className="card" key={a.id}>
-                  <div style={{ display: 'flex', justifyContent: 'space-between' }}>
+                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
                     <strong>
                       {a.vehicle_name} • {a.transaction_code}
                     </strong>
-                    <span className="badge badge-amber">UNDER_REVIEW</span>
+                    <span className="badge badge-amber">{a.display_label}</span>
                   </div>
                   <div style={{ fontSize: 12, color: 'var(--muted)', marginTop: 4 }}>
-                    {a.fuelDateDisplay} • Odo: {formatNum(a.odometer_km)} km • {formatNum(a.fuel_quantity_litres)} L •{' '}
+                    {a.driver_name} • {a.fuelDateDisplay} {a.fuelTimeDisplay}
+                  </div>
+                  <div style={{ fontSize: 13, fontWeight: 700, marginTop: 4 }}>
+                    Odo: {formatNum(a.odometer_km)} km • {formatNum(a.fuel_quantity_litres)} L •{' '}
                     {formatInr(a.fuel_amount_inr)}
                   </div>
+                  <div className="banner-warn" style={{ marginTop: 8, padding: '6px 8px', fontSize: 12 }}>
+                    {a.description}
+                  </div>
                   <div style={{ display: 'flex', gap: 8, marginTop: 10 }}>
-                    <button className="btn btn-primary btn-sm" onClick={() => resolveAlert(a.id, 'VERIFIED')}>
-                      Verify
+                    <button className="btn btn-primary btn-sm" onClick={() => reviewAnomaly(a.id, 'RESOLVED')}>
+                      Mark Resolved
                     </button>
-                    <button className="btn btn-danger btn-sm" onClick={() => resolveAlert(a.id, 'CANCELLED')}>
-                      Cancel Entry
+                    <button className="btn btn-outline btn-sm" onClick={() => reviewAnomaly(a.id, 'DISMISSED')}>
+                      Dismiss
                     </button>
                   </div>
                 </div>
@@ -305,58 +303,7 @@ export function AdminShell({ lang, bootstrap, onExitToDriver, onRefreshBootstrap
           </div>
         )}
 
-        {tab === 'REPORTS' && (
-          <div style={{ display: 'grid', gap: 10 }}>
-            <h3 style={{ margin: 0 }}>Reports & Export</h3>
-            <div className="card" style={{ display: 'grid', gap: 10 }}>
-              <select
-                className="select"
-                value={repVehicleId || bootstrap?.vehicles[0]?.id || ''}
-                onChange={(e) => setRepVehicleId(e.target.value)}
-              >
-                {(bootstrap?.vehicles ?? []).map((v) => (
-                  <option key={v.id} value={v.id}>
-                    {v.vehicle_name}
-                  </option>
-                ))}
-              </select>
-              <div className="grid-2">
-                <input className="input" type="date" value={repFrom} onChange={(e) => setRepFrom(e.target.value)} />
-                <input className="input" type="date" value={repTo} onChange={(e) => setRepTo(e.target.value)} />
-              </div>
-              <button className="btn btn-primary" onClick={loadBusReport}>
-                Load Report
-              </button>
-              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: 8 }}>
-                <button className="btn btn-outline btn-sm" onClick={() => exportReport('pdf')}>
-                  <Download size={14} /> PDF
-                </button>
-                <button className="btn btn-outline btn-sm" onClick={() => exportReport('xlsx')}>
-                  <Download size={14} /> Excel
-                </button>
-                <button className="btn btn-outline btn-sm" onClick={() => exportReport('csv')}>
-                  <Download size={14} /> CSV
-                </button>
-              </div>
-            </div>
-
-            {busReport && (
-              <div className="card">
-                <div style={{ fontWeight: 800, marginBottom: 8 }}>
-                  Total KM: {formatNum(busReport.summary?.totalKilometres)} km • Total Fuel:{' '}
-                  {formatNum(busReport.summary?.totalFuelLitres)} L •{' '}
-                  {formatInr(busReport.summary?.totalAmountInr)}
-                </div>
-                {(busReport.rows ?? []).map((row: any) => (
-                  <div key={row.id} style={{ padding: '6px 0', borderBottom: '1px solid var(--border)', fontSize: 13 }}>
-                    <strong>{row.dateDisplay}</strong> • Gap: {row.gapDays ?? '-'}d • KM:{' '}
-                    {formatNum(row.kilometres)} • {formatNum(row.fuelLitres)} L • {formatInr(row.amountInr)}
-                  </div>
-                ))}
-              </div>
-            )}
-          </div>
-        )}
+        {tab === 'REPORTS' && <AdminReportsTab vehicles={bootstrap?.vehicles ?? []} />}
 
         {tab === 'MORE' && moreSub === 'MENU' && (
           <div style={{ display: 'grid', gap: 10 }}>
@@ -371,6 +318,11 @@ export function AdminShell({ lang, bootstrap, onExitToDriver, onRefreshBootstrap
             <button className="card" style={{ textAlign: 'left', cursor: 'pointer' }} onClick={() => setMoreSub('HOLIDAYS')}>
               <span style={{ fontWeight: 800, display: 'flex', alignItems: 'center', gap: 8 }}>
                 <Calendar size={18} color="var(--blue)" /> {t(lang, 'holidays')}
+              </span>
+            </button>
+            <button className="card" style={{ textAlign: 'left', cursor: 'pointer' }} onClick={() => setMoreSub('AUDIT')}>
+              <span style={{ fontWeight: 800, display: 'flex', alignItems: 'center', gap: 8 }}>
+                <Activity size={18} color="var(--blue)" /> Audit Logs
               </span>
             </button>
             <button className="card" style={{ textAlign: 'left', cursor: 'pointer' }} onClick={() => setMoreSub('SETTINGS')}>
@@ -431,64 +383,27 @@ export function AdminShell({ lang, bootstrap, onExitToDriver, onRefreshBootstrap
         )}
 
         {tab === 'MORE' && moreSub === 'HOLIDAYS' && (
+          <AdminHolidaysTab
+            vehicles={bootstrap?.vehicles ?? []}
+            onBack={() => setMoreSub('MENU')}
+            onChanged={onRefreshBootstrap}
+          />
+        )}
+
+        {tab === 'MORE' && moreSub === 'AUDIT' && (
           <div style={{ display: 'grid', gap: 10 }}>
             <button className="btn btn-outline btn-sm" style={{ alignSelf: 'flex-start' }} onClick={() => setMoreSub('MENU')}>
               Back
             </button>
-            <form
-              className="card"
-              style={{ display: 'grid', gap: 8 }}
-              onSubmit={async (e) => {
-                e.preventDefault();
-                if (!holTitle.trim()) return;
-                await apiRequest('/holidays', {
-                  method: 'POST',
-                  auth: true,
-                  body: JSON.stringify({
-                    holidayDate: holDate,
-                    dayType: 'HOLIDAY',
-                    holidayCategory: 'SPECIAL',
-                    blockDriverEntry: true,
-                    title: holTitle.trim(),
-                  }),
-                });
-                setHolTitle('');
-                const list = await apiRequest<any[]>('/holidays', { auth: true });
-                setHolidays(list);
-                onRefreshBootstrap();
-              }}
-            >
-              <h4 style={{ margin: 0 }}>Add Holiday</h4>
-              <input className="input" type="date" value={holDate} onChange={(e) => setHolDate(e.target.value)} />
-              <input
-                className="input"
-                placeholder="Holiday Title"
-                value={holTitle}
-                onChange={(e) => setHolTitle(e.target.value)}
-                required
-              />
-              <button className="btn btn-primary btn-sm" type="submit">
-                Save Holiday
-              </button>
-            </form>
-            {holidays.map((h) => (
-              <div className="card" key={h.id} style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-                <div>
-                  <strong>{h.title}</strong>
-                  <div style={{ fontSize: 12, color: 'var(--muted)' }}>
-                    {h.holidayDateDisplay} • {h.day_type}
-                  </div>
+            {auditLogs.map((log) => (
+              <div className="card" key={log.id} style={{ fontSize: 12 }}>
+                <div style={{ display: 'flex', justifyContent: 'space-between' }}>
+                  <strong>{log.action}</strong>
+                  <span style={{ color: 'var(--muted)' }}>{log.actor_label}</span>
                 </div>
-                <button
-                  className="btn btn-danger btn-sm"
-                  onClick={async () => {
-                    await apiRequest(`/holidays/${h.id}`, { method: 'DELETE', auth: true });
-                    setHolidays((prev) => prev.filter((x) => x.id !== h.id));
-                    onRefreshBootstrap();
-                  }}
-                >
-                  <Trash2 size={14} />
-                </button>
+                <div style={{ color: 'var(--muted)', marginTop: 2 }}>
+                  {log.entity_type} • {new Date(log.created_at).toLocaleString()}
+                </div>
               </div>
             ))}
           </div>
@@ -499,24 +414,68 @@ export function AdminShell({ lang, bootstrap, onExitToDriver, onRefreshBootstrap
             <button className="btn btn-outline btn-sm" style={{ alignSelf: 'flex-start' }} onClick={() => setMoreSub('MENU')}>
               Back
             </button>
-            <div className="card" style={{ display: 'grid', gap: 12 }}>
-              <label style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-                <span>Strict Block Lower Odometer</span>
-                <input
-                  type="checkbox"
-                  checked={Boolean(settings.strict_block_lower_odometer ?? true)}
-                  onChange={(e) => toggleSetting('strict_block_lower_odometer', e.target.checked)}
-                />
-              </label>
-              <label style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-                <span>Allow Driver View History</span>
-                <input
-                  type="checkbox"
-                  checked={Boolean(settings.allow_driver_view_vehicle_history ?? true)}
-                  onChange={(e) => toggleSetting('allow_driver_view_vehicle_history', e.target.checked)}
-                />
-              </label>
+
+            <div className="card" style={{ display: 'grid', gap: 8 }}>
+              <div style={{ fontWeight: 800, color: 'var(--blue)' }}>Anshul – Drive App (v1.0.1 Web PWA)</div>
+              <div style={{ display: 'flex', gap: 10, fontSize: 12 }}>
+                <button type="button" className="btn btn-outline btn-sm" onClick={() => setLegal('privacy')}>
+                  Privacy Policy
+                </button>
+                <button type="button" className="btn btn-outline btn-sm" onClick={() => setLegal('terms')}>
+                  Terms & Conditions
+                </button>
+              </div>
             </div>
+
+            {settingsList.map((sItem) => {
+              const key = sItem.setting_key as string;
+              const val = sItem.setting_value;
+              if (typeof val === 'boolean') {
+                return (
+                  <div className="card" key={key}>
+                    <label style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', fontSize: 13 }}>
+                      <span>
+                        <strong style={{ textTransform: 'capitalize' }}>{key.replaceAll('_', ' ')}</strong>
+                        <div style={{ fontSize: 11, color: 'var(--muted)' }}>{sItem.description}</div>
+                      </span>
+                      <input type="checkbox" checked={val} onChange={(e) => toggleSetting(key, e.target.checked)} />
+                    </label>
+                  </div>
+                );
+              }
+              return (
+                <div className="card" key={key} style={{ fontSize: 12 }}>
+                  <strong style={{ textTransform: 'capitalize' }}>{key.replaceAll('_', ' ')}</strong>
+                  <div style={{ color: 'var(--muted)', marginTop: 4, wordBreak: 'break-word' }}>
+                    {typeof val === 'object' ? JSON.stringify(val) : String(val)}
+                  </div>
+                </div>
+              );
+            })}
+
+            <form className="card" style={{ display: 'grid', gap: 8 }} onSubmit={updateAdminKey}>
+              <h4 style={{ margin: 0 }}>Change Admin Access Key</h4>
+              <input
+                className="input"
+                type="password"
+                placeholder="Current Access Key"
+                value={curAdminKey}
+                onChange={(e) => setCurAdminKey(e.target.value)}
+                required
+              />
+              <input
+                className="input"
+                type="password"
+                placeholder="New Access Key (min 6 chars)"
+                value={newAdminKey}
+                onChange={(e) => setNewAdminKey(e.target.value)}
+                required
+              />
+              <button className="btn btn-primary btn-sm" type="submit">
+                Update Admin Key
+              </button>
+            </form>
+
             <form className="card" style={{ display: 'grid', gap: 8 }} onSubmit={updateAppPin}>
               <h4 style={{ margin: 0 }}>Change School App PIN</h4>
               <input
@@ -531,9 +490,21 @@ export function AdminShell({ lang, bootstrap, onExitToDriver, onRefreshBootstrap
                 Update PIN
               </button>
             </form>
+
+            <button
+              className="btn btn-danger"
+              onClick={() => {
+                setPinUnlocked(false);
+                onLockApp();
+              }}
+            >
+              <Lock size={16} /> Lock App PIN
+            </button>
           </div>
         )}
       </div>
+
+      {legal && <LegalModal type={legal} onClose={() => setLegal(null)} />}
 
       <nav className="bottom-nav">
         <button className={tab === 'HOME' ? 'active' : ''} onClick={() => setTab('HOME')}>

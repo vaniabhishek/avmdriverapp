@@ -1,8 +1,9 @@
 import { useState } from 'react';
-import { Lock, Eye, EyeOff } from 'lucide-react';
+import { Lock, Eye, EyeOff, Info } from 'lucide-react';
 import type { Lang } from '../types';
-import { apiRequest, matchesOfflinePinDigest, setPinUnlocked } from '../utils/api';
+import { apiRequest, matchesOfflinePinDigest, saveCachedPinDigest, setPinUnlocked } from '../utils/api';
 import { t } from '../utils/strings';
+import { LegalModal } from './LegalModal';
 
 interface Props {
   lang: Lang;
@@ -15,6 +16,7 @@ export function PinGate({ lang, onLangChange, onUnlocked }: Props) {
   const [obscure, setObscure] = useState(true);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [legal, setLegal] = useState<'privacy' | 'terms' | null>(null);
 
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
@@ -31,6 +33,7 @@ export function PinGate({ lang, onLangChange, onUnlocked }: Props) {
         method: 'POST',
         body: JSON.stringify({ pin: trimmed }),
       });
+      saveCachedPinDigest(trimmed);
       unlocked = true;
     } catch (err: any) {
       if (err?.status === 401 || err?.status === 403 || err?.status === 429) {
@@ -130,7 +133,45 @@ export function PinGate({ lang, onLangChange, onUnlocked }: Props) {
             {loading ? '...' : t(lang, 'unlock_app')}
           </button>
         </form>
+
+        <div
+          style={{
+            marginTop: 16,
+            padding: '10px 12px',
+            borderRadius: 10,
+            background: '#fffbeb',
+            border: '1px solid var(--yellow)',
+            display: 'flex',
+            gap: 8,
+            alignItems: 'center',
+            textAlign: 'left',
+            fontSize: 12,
+          }}
+        >
+          <Info size={16} color="var(--amber)" style={{ flexShrink: 0 }} />
+          <span>Need PIN? Contact School Admin Office (Anshul Vidhya Mandir).</span>
+        </div>
+
+        <div style={{ display: 'flex', justifyContent: 'center', gap: 14, marginTop: 12, fontSize: 12 }}>
+          <button
+            type="button"
+            onClick={() => setLegal('privacy')}
+            style={{ border: 'none', background: 'transparent', color: 'var(--blue)', fontWeight: 700, cursor: 'pointer' }}
+          >
+            Privacy Policy
+          </button>
+          <button
+            type="button"
+            onClick={() => setLegal('terms')}
+            style={{ border: 'none', background: 'transparent', color: 'var(--blue)', fontWeight: 700, cursor: 'pointer' }}
+          >
+            Terms & Conditions
+          </button>
+        </div>
+        <div style={{ fontSize: 11, color: 'var(--muted)', marginTop: 6 }}>v1.0.1 (Web PWA)</div>
       </div>
+
+      {legal && <LegalModal type={legal} onClose={() => setLegal(null)} />}
     </div>
   );
 }

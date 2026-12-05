@@ -21,6 +21,14 @@ export interface AnomalyThresholds {
   maxFuelPricePerLitreInr: number;
 }
 
+export interface AppUpdateConfig {
+  minVersionCode: number;
+  latestVersionCode: number;
+  latestVersionName: string;
+  apkDownloadUrl: string | null;
+  forceUpdateMessage: string | null;
+}
+
 export interface AppSettingsSnapshot {
   allowDriverOverrideOnFuelEntry: boolean;
   allowManualFuelDateEdit: boolean;
@@ -28,7 +36,16 @@ export interface AppSettingsSnapshot {
   strictBlockLowerOdometer: boolean;
   weeklyHolidayWeekdays: number[];
   anomalyThresholds: AnomalyThresholds;
+  appUpdate: AppUpdateConfig;
 }
+
+export const DEFAULT_APP_UPDATE_CONFIG: AppUpdateConfig = {
+  minVersionCode: 1,
+  latestVersionCode: 2,
+  latestVersionName: '1.0.1',
+  apkDownloadUrl: null,
+  forceUpdateMessage: null,
+};
 
 export const DEFAULT_ANOMALY_THRESHOLDS: AnomalyThresholds = {
   maxLitresPerEntry: 120,
@@ -56,6 +73,8 @@ export async function loadAppSettings(db: DbClient): Promise<AppSettingsSnapshot
     ? rawWeekly.map((n) => Number(n)).filter((n) => Number.isInteger(n) && n >= 0 && n <= 6)
     : [0];
 
+  const rawUpdate = (map.get('app_update_config') ?? {}) as Partial<AppUpdateConfig>;
+
   return {
     allowDriverOverrideOnFuelEntry: Boolean(map.get('allow_driver_override_on_fuel_entry') ?? true),
     allowManualFuelDateEdit: Boolean(map.get('allow_manual_fuel_date_edit') ?? false),
@@ -63,6 +82,7 @@ export async function loadAppSettings(db: DbClient): Promise<AppSettingsSnapshot
     strictBlockLowerOdometer: Boolean(map.get('strict_block_lower_odometer') ?? true),
     weeklyHolidayWeekdays,
     anomalyThresholds: { ...DEFAULT_ANOMALY_THRESHOLDS, ...rawThresholds },
+    appUpdate: { ...DEFAULT_APP_UPDATE_CONFIG, ...rawUpdate },
   };
 }
 
@@ -85,6 +105,16 @@ const patchSettingsSchema = z.object({
       maxMileageKmPerLitre: z.number().positive(),
       minFuelPricePerLitreInr: z.number().positive(),
       maxFuelPricePerLitreInr: z.number().positive(),
+    })
+    .partial()
+    .optional(),
+  app_update_config: z
+    .object({
+      minVersionCode: z.number().int().positive(),
+      latestVersionCode: z.number().int().positive(),
+      latestVersionName: z.string().trim().min(1).max(32),
+      apkDownloadUrl: z.string().url().nullable(),
+      forceUpdateMessage: z.string().trim().max(300).nullable(),
     })
     .partial()
     .optional(),

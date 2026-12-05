@@ -1,5 +1,7 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:share_plus/share_plus.dart';
 import '../../core/config/app_config.dart';
 import '../../core/constants/app_colors.dart';
 import '../../core/localization/app_strings.dart';
@@ -22,6 +24,71 @@ class VehicleDashboardScreen extends ConsumerWidget {
     final pendingCountAsync = ref.watch(pendingQueueCountProvider);
     final pendingCount = pendingCountAsync.valueOrNull ?? 0;
     final s = AppStrings(ref.watch(localeProvider));
+
+    final bootData = bootstrapAsync.valueOrNull;
+    if (bootData != null &&
+        !bootData.isFromOfflineCache &&
+        AppConfig.appVersionCode < bootData.appUpdate.minVersionCode) {
+      final update = bootData.appUpdate;
+      return Scaffold(
+        appBar: AppBar(title: const Text(AppConfig.appTitle)),
+        body: SafeArea(
+          child: Center(
+            child: Padding(
+              padding: const EdgeInsets.all(24),
+              child: Card(
+                child: Padding(
+                  padding: const EdgeInsets.all(20),
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      const Icon(Icons.system_update, size: 56, color: AppColors.primaryBlue),
+                      const SizedBox(height: 12),
+                      const Text(
+                        'App Update Required',
+                        style: TextStyle(fontSize: 20, fontWeight: FontWeight.w800, color: AppColors.primaryBlue),
+                      ),
+                      const SizedBox(height: 8),
+                      Text(
+                        update.forceUpdateMessage ??
+                            'A newer version of Anshul – Drive App is required to continue.',
+                        textAlign: TextAlign.center,
+                        style: const TextStyle(fontSize: 14, color: AppColors.darkText),
+                      ),
+                      const SizedBox(height: 14),
+                      Text(
+                        'Installed: ${AppConfig.appVersionDisplay}\nLatest: v${update.latestVersionName} (Build ${update.latestVersionCode})',
+                        textAlign: TextAlign.center,
+                        style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w700, color: AppColors.mutedText),
+                      ),
+                      if (update.apkDownloadUrl != null && update.apkDownloadUrl!.isNotEmpty) ...[
+                        const SizedBox(height: 16),
+                        ElevatedButton.icon(
+                          onPressed: () => Share.share(update.apkDownloadUrl!),
+                          icon: const Icon(Icons.download),
+                          label: const Text('Get Update APK'),
+                        ),
+                        const SizedBox(height: 8),
+                        TextButton.icon(
+                          onPressed: () {
+                            Clipboard.setData(ClipboardData(text: update.apkDownloadUrl!));
+                            ScaffoldMessenger.of(context).showSnackBar(
+                              const SnackBar(content: Text('Download link copied')),
+                            );
+                          },
+                          icon: const Icon(Icons.copy, size: 16),
+                          label: const Text('Copy Download Link'),
+                        ),
+                      ],
+                    ],
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+    }
 
     return Scaffold(
       appBar: AppBar(

@@ -424,8 +424,14 @@ export async function recalculateVehicleChain(
     fuel_date_ist: string;
     odometer_km: string | number;
     fuel_quantity_litres: string;
+    previous_odometer_km: string | number | null;
+    distance_travelled_km: string | number | null;
+    fuel_filling_gap_days: number | null;
+    mileage_km_per_litre: string | number | null;
   }>(
-    `SELECT id, fuel_date_ist::text, odometer_km::text, fuel_quantity_litres::text
+    `SELECT id, fuel_date_ist::text, odometer_km::text, fuel_quantity_litres::text,
+            previous_odometer_km::text, distance_travelled_km::text,
+            fuel_filling_gap_days, mileage_km_per_litre::text
      FROM fuel_records
      WHERE vehicle_id = $1 AND record_status <> 'CANCELLED'
      ORDER BY fuel_date_ist ASC, fuel_time_ist ASC, captured_at ASC, created_at ASC`,
@@ -447,22 +453,34 @@ export async function recalculateVehicleChain(
       calendar,
     });
 
-    await db.query(
-      `UPDATE fuel_records
-       SET previous_odometer_km = $1,
-           distance_travelled_km = $2,
-           fuel_filling_gap_days = $3,
-           mileage_km_per_litre = $4,
-           updated_at = NOW()
-       WHERE id = $5`,
-      [
-        metrics.previousOdometerKm,
-        metrics.distanceTravelledKm,
-        metrics.gapDays,
-        metrics.mileageKmPerLitre,
-        row.id,
-      ]
-    );
+    const curPrevOdo = row.previous_odometer_km !== null ? Number(row.previous_odometer_km) : null;
+    const curDist = row.distance_travelled_km !== null ? Number(row.distance_travelled_km) : null;
+    const curMileage = row.mileage_km_per_litre !== null ? Number(row.mileage_km_per_litre) : null;
+
+    const changed =
+      curPrevOdo !== metrics.previousOdometerKm ||
+      curDist !== metrics.distanceTravelledKm ||
+      row.fuel_filling_gap_days !== metrics.gapDays ||
+      curMileage !== metrics.mileageKmPerLitre;
+
+    if (changed) {
+      await db.query(
+        `UPDATE fuel_records
+         SET previous_odometer_km = $1,
+             distance_travelled_km = $2,
+             fuel_filling_gap_days = $3,
+             mileage_km_per_litre = $4,
+             updated_at = NOW()
+         WHERE id = $5`,
+        [
+          metrics.previousOdometerKm,
+          metrics.distanceTravelledKm,
+          metrics.gapDays,
+          metrics.mileageKmPerLitre,
+          row.id,
+        ]
+      );
+    }
 
     prevOdo = currentOdo;
     prevDate = row.fuel_date_ist;

@@ -17,6 +17,7 @@ class BootstrapData {
   final List<HolidayModel> holidays;
   final HolidayModel? todayHoliday;
   final DriverRules rules;
+  final AppUpdateInfo appUpdate;
   final bool isFromOfflineCache;
 
   const BootstrapData({
@@ -25,6 +26,7 @@ class BootstrapData {
     this.holidays = const [],
     this.todayHoliday,
     required this.rules,
+    this.appUpdate = const AppUpdateInfo(),
     required this.isFromOfflineCache,
   });
 
@@ -121,12 +123,16 @@ class FleetRepository {
     final rules = DriverRules.fromJson(
       (payload['driverRules'] as Map<String, dynamic>?) ?? const {},
     );
+    final appUpdate = AppUpdateInfo.fromJson(
+      (payload['appUpdate'] as Map<String, dynamic>?) ?? const {},
+    );
     return BootstrapData(
       vehicles: vehicles,
       drivers: drivers,
       holidays: holidays,
       todayHoliday: todayHoliday,
       rules: rules,
+      appUpdate: appUpdate,
       isFromOfflineCache: isOffline,
     );
   }

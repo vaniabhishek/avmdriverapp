@@ -257,6 +257,11 @@ class _AdminAuditSettingsScreenState extends ConsumerState<AdminAuditSettingsScr
                                   ),
                                 ],
                               ),
+                              const SizedBox(height: 6),
+                              const Text(
+                                AppConfig.appVersionDisplay,
+                                style: TextStyle(fontSize: 12, fontWeight: FontWeight.w700, color: AppColors.primaryBlue),
+                              ),
                             ],
                           ),
                         ),

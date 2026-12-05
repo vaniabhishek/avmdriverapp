@@ -143,6 +143,7 @@ export function createApp(deps: AppDependencies): Express {
             strictBlockLowerOdometer: settings.strictBlockLowerOdometer,
             weeklyHolidayWeekdays: settings.weeklyHolidayWeekdays,
           },
+          appUpdate: settings.appUpdate,
           serverTimeIst: serverIstNow,
         },
       });

@@ -1,8 +1,9 @@
-import { useEffect, useState } from 'react';
-import { Plus, Trash2, Edit3, Eye } from 'lucide-react';
+import { useEffect, useRef, useState } from 'react';
+import { Plus, Trash2, Edit3, Eye, FileSpreadsheet, Download, Info, X } from 'lucide-react';
 import type { Lang, Vehicle } from '../types';
-import { API_BASE_URL, apiRequest, getAdminToken } from '../utils/api';
+import { API_BASE_URL, apiDownloadBlob, apiRequest, getAdminToken } from '../utils/api';
 import { formatInr, formatIstDateInput, formatNum, getIstNow } from '../utils/ist';
+import { GapBreakdownModal } from './GapBreakdownModal';
 
 interface Props {
   lang: Lang;
@@ -14,10 +15,17 @@ export function AdminRecordsTab({ vehicles }: Props) {
   const [loading, setLoading] = useState(true);
   const [vehicleFilter, setVehicleFilter] = useState('');
   const [statusFilter, setStatusFilter] = useState('');
+  const [fromDate, setFromDate] = useState('');
+  const [toDate, setToDate] = useState('');
   const [showAdd, setShowAdd] = useState(false);
   const [editing, setEditing] = useState<any | null>(null);
+  const [detail, setDetail] = useState<any | null>(null);
+  const [gapBreakdown, setGapBreakdown] = useState<any | null>(null);
   const [receiptUrl, setReceiptUrl] = useState<string | null>(null);
+  const [importing, setImporting] = useState(false);
+  const [importResult, setImportResult] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const excelInputRef = useRef<HTMLInputElement>(null);
 
   // Add / Edit form state
   const [formVehicleId, setFormVehicleId] = useState(vehicles[0]?.id ?? '');
@@ -35,6 +43,8 @@ export function AdminRecordsTab({ vehicles }: Props) {
       const params = new URLSearchParams({ limit: '50' });
       if (vehicleFilter) params.set('vehicleId', vehicleFilter);
       if (statusFilter) params.set('status', statusFilter);
+      if (fromDate) params.set('from', fromDate);
+      if (toDate) params.set('to', toDate);
       const res = await apiRequest<any>(`/fuel-records?${params.toString()}`, { auth: true });
       setRecords(Array.isArray(res) ? res : res?.records ?? []);
     } catch (err) {
@@ -46,7 +56,7 @@ export function AdminRecordsTab({ vehicles }: Props) {
 
   useEffect(() => {
     void load();
-  }, [vehicleFilter, statusFilter]);
+  }, [vehicleFilter, statusFilter, fromDate, toDate]);
 
   async function openReceipt(id: string) {
     try {
@@ -55,9 +65,44 @@ export function AdminRecordsTab({ vehicles }: Props) {
       });
       if (!res.ok) throw new Error('Receipt not available');
       const blob = await res.blob();
+      if (receiptUrl) URL.revokeObjectURL(receiptUrl);
       setReceiptUrl(URL.createObjectURL(blob));
     } catch (err) {
       alert(err instanceof Error ? err.message : 'Receipt unavailable');
+    }
+  }
+
+  async function openDetails(id: string) {
+    try {
+      const data = await apiRequest<any>(`/fuel-records/${id}`, { auth: true });
+      setDetail(data);
+    } catch (err) {
+      alert(err instanceof Error ? err.message : 'Failed to load record details');
+    }
+  }
+
+  async function handleExcelImport(e: React.ChangeEvent<HTMLInputElement>) {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file) return;
+    setImporting(true);
+    setImportResult(null);
+    try {
+      const form = new FormData();
+      form.append('file', file);
+      const summary = await apiRequest<any>('/fuel-records/import', {
+        method: 'POST',
+        auth: true,
+        body: form,
+      });
+      setImportResult(
+        `Imported ${summary.importedCount ?? 0} row(s). Skipped: ${summary.skippedCount ?? 0}.`
+      );
+      await load();
+    } catch (err) {
+      alert(err instanceof Error ? err.message : 'Excel import failed');
+    } finally {
+      setImporting(false);
     }
   }
 
@@ -121,24 +166,48 @@ export function AdminRecordsTab({ vehicles }: Props) {
 
   return (
     <div style={{ display: 'grid', gap: 10 }}>
-      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 8 }}>
         <h3 style={{ margin: 0 }}>Fuel Records</h3>
-        <button
-          className="btn btn-primary btn-sm"
-          style={{ width: 'auto' }}
-          onClick={() => {
-            setFormVehicleId(vehicles[0]?.id ?? '');
-            setFormDate(formatIstDateInput(getIstNow()));
-            setFormOdo('');
-            setFormQty('');
-            setFormAmt('');
-            setFormRemarks('');
-            setShowAdd(true);
-          }}
-        >
-          <Plus size={15} /> Add Entry
-        </button>
+        <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
+          <input
+            ref={excelInputRef}
+            type="file"
+            accept=".xlsx,.xls"
+            style={{ display: 'none' }}
+            onChange={handleExcelImport}
+          />
+          <button
+            className="btn btn-outline btn-sm"
+            onClick={() => apiDownloadBlob('/fuel-records/import-template', 'Anshul_Drive_Import_Template.xlsx')}
+          >
+            <Download size={14} /> Template
+          </button>
+          <button
+            className="btn btn-outline btn-sm"
+            disabled={importing}
+            onClick={() => excelInputRef.current?.click()}
+          >
+            <FileSpreadsheet size={14} /> {importing ? 'Importing...' : 'Import Excel'}
+          </button>
+          <button
+            className="btn btn-primary btn-sm"
+            style={{ width: 'auto' }}
+            onClick={() => {
+              setFormVehicleId(vehicles[0]?.id ?? '');
+              setFormDate(formatIstDateInput(getIstNow()));
+              setFormOdo('');
+              setFormQty('');
+              setFormAmt('');
+              setFormRemarks('');
+              setShowAdd(true);
+            }}
+          >
+            <Plus size={15} /> Add
+          </button>
+        </div>
       </div>
+
+      {importResult && <div className="banner-warn">{importResult}</div>}
 
       <div className="grid-2">
         <select className="select" value={vehicleFilter} onChange={(e) => setVehicleFilter(e.target.value)}>
@@ -156,6 +225,11 @@ export function AdminRecordsTab({ vehicles }: Props) {
           <option value="VERIFIED">VERIFIED</option>
           <option value="CANCELLED">CANCELLED</option>
         </select>
+      </div>
+
+      <div className="grid-2">
+        <input className="input" type="date" value={fromDate} onChange={(e) => setFromDate(e.target.value)} />
+        <input className="input" type="date" value={toDate} onChange={(e) => setToDate(e.target.value)} />
       </div>
 
       {error && <div className="banner-error">{error}</div>}
@@ -198,7 +272,10 @@ export function AdminRecordsTab({ vehicles }: Props) {
               {r.mileage_km_per_litre ? `${Number(r.mileage_km_per_litre).toFixed(2)} km/L` : 'N/A'}
             </div>
           )}
-          <div style={{ display: 'flex', gap: 8, marginTop: 10 }}>
+          <div style={{ display: 'flex', gap: 6, marginTop: 10, flexWrap: 'wrap' }}>
+            <button className="btn btn-outline btn-sm" onClick={() => openDetails(r.id)}>
+              <Info size={14} /> Details
+            </button>
             <button className="btn btn-outline btn-sm" onClick={() => openReceipt(r.id)}>
               <Eye size={14} /> Receipt
             </button>
@@ -323,6 +400,69 @@ export function AdminRecordsTab({ vehicles }: Props) {
         </div>
       )}
 
+      {detail && (
+        <div
+          onClick={() => setDetail(null)}
+          style={{
+            position: 'fixed',
+            inset: 0,
+            background: 'rgba(0,0,0,0.55)',
+            zIndex: 70,
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'center',
+            padding: 16,
+          }}
+        >
+          <div className="card" onClick={(e) => e.stopPropagation()} style={{ width: '100%', maxWidth: 440, display: 'grid', gap: 8 }}>
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+              <h3 style={{ margin: 0, color: 'var(--blue)' }}>{detail.transaction_code}</h3>
+              <button className="btn btn-outline btn-sm" onClick={() => setDetail(null)}>
+                <X size={16} />
+              </button>
+            </div>
+            <div style={{ fontSize: 13 }}>
+              <strong>Vehicle:</strong> {detail.vehicle_name} • <strong>Driver:</strong> {detail.driver_name}
+            </div>
+            <div style={{ fontSize: 13 }}>
+              <strong>Date/Time:</strong> {detail.fuelDateDisplay} {detail.fuelTimeDisplay}
+            </div>
+            <div style={{ fontSize: 13 }}>
+              <strong>Current Odometer:</strong> {formatNum(detail.odometer_km)} km (Prev:{' '}
+              {detail.previous_odometer_km !== null ? `${formatNum(detail.previous_odometer_km)} km` : 'N/A'})
+            </div>
+            <div style={{ fontSize: 13 }}>
+              <strong>Distance:</strong> {formatNum(detail.distance_travelled_km)} km • <strong>Mileage:</strong>{' '}
+              {detail.mileage_km_per_litre ? `${Number(detail.mileage_km_per_litre).toFixed(2)} km/L` : 'N/A'}
+            </div>
+            <div style={{ fontSize: 13 }}>
+              <strong>Fuel:</strong> {formatNum(detail.fuel_quantity_litres)} L • <strong>Amount:</strong>{' '}
+              {formatInr(detail.fuel_amount_inr)}
+            </div>
+            {detail.gapBreakdown && (
+              <button
+                className="btn btn-outline btn-sm"
+                onClick={() => setGapBreakdown(detail.gapBreakdown)}
+              >
+                Working-Day Gap: {detail.gapBreakdown.workingDayGap} Days (View Breakdown)
+              </button>
+            )}
+            {Array.isArray(detail.anomalies) && detail.anomalies.length > 0 && (
+              <div style={{ display: 'grid', gap: 4 }}>
+                <strong style={{ fontSize: 12, color: 'var(--amber)' }}>Anomaly Flags:</strong>
+                {detail.anomalies.map((a: any) => (
+                  <div key={a.id} className="banner-warn" style={{ padding: '6px 8px', fontSize: 12 }}>
+                    {a.display_label}: {a.description}
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
+        </div>
+      )}
+
+      {gapBreakdown && <GapBreakdownModal breakdown={gapBreakdown} onClose={() => setGapBreakdown(null)} />}
+
       {receiptUrl && (
         <div
           onClick={() => {
@@ -333,7 +473,7 @@ export function AdminRecordsTab({ vehicles }: Props) {
             position: 'fixed',
             inset: 0,
             background: 'rgba(0,0,0,0.8)',
-            zIndex: 70,
+            zIndex: 75,
             display: 'flex',
             alignItems: 'center',
             justifyContent: 'center',

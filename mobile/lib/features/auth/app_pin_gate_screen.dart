@@ -30,9 +30,7 @@ class _AppPinGateScreenState extends ConsumerState<AppPinGateScreen> {
     super.dispose();
   }
 
-  /// Offline fallback verification (used only if backend server is unreachable
-  /// during initial activation; never bypasses an explicit 401 rejection).
-  bool _matchesOfflineInstitutionalDigest(String pin) {
+  String _computePinDigest(String pin) {
     final input = 'AVM:${pin.trim()}:PIN';
     var h = BigInt.parse('cbf29ce484222325', radix: 16);
     final prime = BigInt.parse('100000001b3', radix: 16);
@@ -40,7 +38,18 @@ class _AppPinGateScreenState extends ConsumerState<AppPinGateScreen> {
     for (final code in input.codeUnits) {
       h = ((h ^ BigInt.from(code)) * prime) & mask;
     }
-    return h == BigInt.parse('91eda4dd050926fe', radix: 16);
+    return h.toRadixString(16);
+  }
+
+  /// Offline fallback verification (checks cached verified PIN digest first,
+  /// then built-in institutional digest; never bypasses an explicit 401 rejection).
+  Future<bool> _matchesOfflinePin(String pin) async {
+    final digest = _computePinDigest(pin);
+    final cached = await SecureSessionStorage.getCachedPinDigest();
+    if (cached != null && cached.isNotEmpty) {
+      return digest == cached;
+    }
+    return digest == '91eda4dd050926fe';
   }
 
   Future<void> _verifyPin(AppStrings s) async {
@@ -62,13 +71,14 @@ class _AppPinGateScreenState extends ConsumerState<AppPinGateScreen> {
         data: {'pin': pin},
       );
       unlocked = true;
+      await SecureSessionStorage.saveCachedPinDigest(_computePinDigest(pin));
     } on DioException catch (e) {
       if (e.response != null) {
         unlocked = false;
         _error = s.t('invalid_app_pin');
       } else {
-        // Server unreachable (offline or cold boot): verify offline digest cleanly
-        unlocked = _matchesOfflineInstitutionalDigest(pin);
+        // Server unreachable (offline or cold boot): verify cached/offline digest cleanly
+        unlocked = await _matchesOfflinePin(pin);
         if (!unlocked) {
           _error = s.t('invalid_app_pin');
         }
@@ -233,6 +243,12 @@ class _AppPinGateScreenState extends ConsumerState<AppPinGateScreen> {
                     child: Text(s.t('terms_conditions'), style: const TextStyle(fontSize: 12)),
                   ),
                 ],
+              ),
+              const SizedBox(height: 8),
+              const Text(
+                AppConfig.appVersionDisplay,
+                textAlign: TextAlign.center,
+                style: TextStyle(fontSize: 11, color: AppColors.mutedText, fontWeight: FontWeight.w600),
               ),
             ],
           ),

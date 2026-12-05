@@ -1,7 +1,7 @@
 name: anshul_drive_app
 description: "Anshul - Drive App | Internal School Vehicle Fuel Management Application for Anshul Vidhya Mandir."
 publish_to_none: none
-version: 1.0.0+1
+version: 1.0.1+2
 
 environment:
   sdk: ">=3.4.0 <4.0.0"

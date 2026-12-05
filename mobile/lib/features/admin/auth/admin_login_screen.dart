@@ -76,57 +76,14 @@ class _AdminLoginScreenState extends ConsumerState<AdminLoginScreen> {
     }
   }
 
-  Future<void> _showServerConfigDialog() async {
-    final urlCtrl = TextEditingController(text: ApiClient.currentBaseUrl);
-    final saved = await showDialog<bool>(
-      context: context,
-      builder: (ctx) => AlertDialog(
-        title: const Text('Backend Server URL'),
-        content: TextField(
-          controller: urlCtrl,
-          decoration: const InputDecoration(
-            labelText: 'API Base URL',
-            hintText: 'https://avmdriverapp.onrender.com/api/v1',
-          ),
-        ),
-        actions: [
-          TextButton(
-            onPressed: () async {
-              await ApiClient.setBaseUrl(null);
-              if (ctx.mounted) Navigator.pop(ctx, true);
-            },
-            child: const Text('Reset Default'),
-          ),
-          ElevatedButton(
-            onPressed: () async {
-              await ApiClient.setBaseUrl(urlCtrl.text);
-              if (ctx.mounted) Navigator.pop(ctx, true);
-            },
-            child: const Text('Save'),
-          ),
-        ],
-      ),
-    );
-    if (saved == true && mounted) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text('Server URL set to ${ApiClient.currentBaseUrl}')),
-      );
-    }
-  }
-
   @override
   Widget build(BuildContext context) {
     final s = AppStrings(ref.watch(localeProvider));
     return Scaffold(
       appBar: AppBar(
         title: Text(s.t('admin_login')),
-        actions: [
-          const GlobalLanguageToggle(),
-          IconButton(
-            tooltip: 'Configure Backend URL',
-            onPressed: _showServerConfigDialog,
-            icon: const Icon(Icons.dns_outlined),
-          ),
+        actions: const [
+          GlobalLanguageToggle(),
         ],
       ),
       body: SafeArea(

@@ -140,42 +140,56 @@ export async function dispatchFuelEntryNotifications(
       ? 'ANOMALY_ALERT'
       : 'FUEL_ENTRY';
 
+    // Group active device tokens by language to send at most 2 multicast batches instead of N sequential calls
+    const byLang = new Map<'en' | 'hi', Array<{ id: string; fcm_token: string }>>();
     for (const device of tokensRes.rows) {
-      const lang = device.preferred_language === 'hi' ? 'hi' : 'en';
+      const lang: 'en' | 'hi' = device.preferred_language === 'hi' ? 'hi' : 'en';
+      const list = byLang.get(lang) ?? [];
+      list.push({ id: device.id, fcm_token: device.fcm_token });
+      byLang.set(lang, list);
+    }
+
+    const invalidTokenIds: string[] = [];
+    for (const [lang, devices] of byLang.entries()) {
       const msg = formatNotificationMessage(payload, primaryType, lang);
-      try {
-        await getMessaging().send({
-          token: device.fcm_token,
+      const batchRes = await getMessaging().sendEachForMulticast({
+        tokens: devices.map((d) => d.fcm_token),
+        notification: {
+          title: msg.title,
+          body: msg.body,
+        },
+        data: {
+          fuelRecordId: payload.fuelRecordId,
+          vehicleId: payload.vehicleId,
+          notificationType: primaryType,
+        },
+        android: {
+          priority: 'high',
           notification: {
-            title: msg.title,
-            body: msg.body,
+            channelId: payload.isFlagged ? 'anomaly_alerts_channel' : 'fuel_entries_channel',
+            icon: 'ic_stat_notify',
+            color: '#31358E',
           },
-          data: {
-            fuelRecordId: payload.fuelRecordId,
-            vehicleId: payload.vehicleId,
-            notificationType: primaryType,
-          },
-          android: {
-            priority: 'high',
-            notification: {
-              channelId: payload.isFlagged ? 'anomaly_alerts_channel' : 'fuel_entries_channel',
-              icon: 'ic_stat_notify',
-              color: '#31358E',
-            },
-          },
-        });
-      } catch (err: unknown) {
-        const code = (err as { code?: string })?.code ?? '';
-        if (
-          code === 'messaging/registration-token-not-registered' ||
-          code === 'messaging/invalid-registration-token'
-        ) {
-          await db.query(
-            'UPDATE admin_device_tokens SET is_active = FALSE, updated_at = NOW() WHERE id = $1',
-            [device.id]
-          );
+        },
+      });
+      batchRes.responses.forEach((resp, idx) => {
+        if (!resp.success) {
+          const code = resp.error?.code ?? '';
+          if (
+            code === 'messaging/registration-token-not-registered' ||
+            code === 'messaging/invalid-registration-token'
+          ) {
+            invalidTokenIds.push(devices[idx]!.id);
+          }
         }
-      }
+      });
+    }
+
+    if (invalidTokenIds.length > 0) {
+      await db.query(
+        'UPDATE admin_device_tokens SET is_active = FALSE, updated_at = NOW() WHERE id = ANY($1::uuid[])',
+        [invalidTokenIds]
+      );
     }
   } catch (err) {
     console.error('Notification dispatch failed:', err);

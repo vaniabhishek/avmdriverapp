@@ -142,6 +142,32 @@ class DriverRules {
   }
 }
 
+class AppUpdateInfo {
+  final int minVersionCode;
+  final int latestVersionCode;
+  final String latestVersionName;
+  final String? apkDownloadUrl;
+  final String? forceUpdateMessage;
+
+  const AppUpdateInfo({
+    this.minVersionCode = 1,
+    this.latestVersionCode = 1,
+    this.latestVersionName = '1.0.0',
+    this.apkDownloadUrl,
+    this.forceUpdateMessage,
+  });
+
+  factory AppUpdateInfo.fromJson(Map<String, dynamic> json) {
+    return AppUpdateInfo(
+      minVersionCode: (json['minVersionCode'] as num?)?.toInt() ?? 1,
+      latestVersionCode: (json['latestVersionCode'] as num?)?.toInt() ?? 1,
+      latestVersionName: json['latestVersionName'] as String? ?? '1.0.0',
+      apkDownloadUrl: json['apkDownloadUrl'] as String?,
+      forceUpdateMessage: json['forceUpdateMessage'] as String?,
+    );
+  }
+}
+
 class HolidayModel {
   final String id;
   final String holidayDate; // YYYY-MM-DD

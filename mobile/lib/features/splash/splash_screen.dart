@@ -2,10 +2,8 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../core/config/app_config.dart';
 import '../../core/constants/app_colors.dart';
-import '../../core/storage/secure_storage.dart';
 import '../../core/widgets/school_branding.dart';
 import '../auth/app_pin_gate_screen.dart';
-import '../dashboard/vehicle_dashboard_screen.dart';
 import '../driver_fuel/data/fleet_repository.dart';
 import '../driver_fuel/domain/fleet_models.dart';
 
@@ -46,11 +44,11 @@ class _SplashScreenState extends ConsumerState<SplashScreen>
       Future<void>.delayed(const Duration(milliseconds: 1100)),
     ]);
 
-    final pinUnlocked = await SecureSessionStorage.isAppPinUnlocked();
     if (!mounted) return;
+    // Always require PIN entry on cold start (after killing the app)
     Navigator.of(context).pushReplacement(
       MaterialPageRoute<void>(
-        builder: (_) => pinUnlocked ? const VehicleDashboardScreen() : const AppPinGateScreen(),
+        builder: (_) => const AppPinGateScreen(),
       ),
     );
   }
@@ -128,6 +126,15 @@ class _SplashScreenState extends ConsumerState<SplashScreen>
                     child: CircularProgressIndicator(
                       strokeWidth: 3,
                       color: AppColors.primaryBlue,
+                    ),
+                  ),
+                  const SizedBox(height: 18),
+                  const Text(
+                    AppConfig.appVersionDisplay,
+                    style: TextStyle(
+                      fontSize: 12,
+                      fontWeight: FontWeight.w600,
+                      color: AppColors.mutedText,
                     ),
                   ),
                 ],

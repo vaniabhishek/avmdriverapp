@@ -11,7 +11,7 @@ import {
   AlertTriangle,
 } from 'lucide-react';
 import type { BootstrapPayload, Lang, Vehicle } from '../types';
-import { blockingHolidayForVehicleOnDate } from '../utils/api';
+import { API_BASE_URL, blockingHolidayForVehicleOnDate } from '../utils/api';
 import { formatIstDateInput, formatNum, getIstNow, isForceVehicle } from '../utils/ist';
 import { t } from '../utils/strings';
 
@@ -140,21 +140,36 @@ export function VehicleDashboard({
           <div className="card" key={v.id}>
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: 10 }}>
               <div style={{ display: 'flex', gap: 10, alignItems: 'center' }}>
-                <div
-                  style={{
-                    width: 44,
-                    height: 44,
-                    borderRadius: 12,
-                    background: force ? '#fef3c7' : '#dbeafe',
-                    color: 'var(--blue)',
-                    display: 'flex',
-                    alignItems: 'center',
-                    justifyContent: 'center',
-                    flexShrink: 0,
-                  }}
-                >
-                  {force ? <Truck size={22} /> : <Bus size={22} />}
-                </div>
+                {v.has_photo ? (
+                  <img
+                    src={`${API_BASE_URL}/vehicles/${v.id}/photo`}
+                    alt={v.vehicle_name}
+                    style={{
+                      width: 44,
+                      height: 44,
+                      borderRadius: 12,
+                      objectFit: 'cover',
+                      border: '1px solid var(--border)',
+                      flexShrink: 0,
+                    }}
+                  />
+                ) : (
+                  <div
+                    style={{
+                      width: 44,
+                      height: 44,
+                      borderRadius: 12,
+                      background: force ? '#fef3c7' : '#dbeafe',
+                      color: 'var(--blue)',
+                      display: 'flex',
+                      alignItems: 'center',
+                      justifyContent: 'center',
+                      flexShrink: 0,
+                    }}
+                  >
+                    {force ? <Truck size={22} /> : <Bus size={22} />}
+                  </div>
+                )}
                 <div>
                   <div style={{ fontWeight: 800, fontSize: 16 }}>{v.vehicle_name}</div>
                   <div style={{ fontSize: 12, color: 'var(--muted)' }}>

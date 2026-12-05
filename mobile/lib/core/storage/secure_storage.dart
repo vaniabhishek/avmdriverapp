@@ -10,6 +10,7 @@ class SecureSessionStorage {
   static const _adminTokenKey = 'anshul_drive_admin_jwt';
   static const _adminUsernameKey = 'anshul_drive_admin_username';
   static const _appPinUnlockedKey = 'anshul_drive_app_pin_unlocked';
+  static const _cachedPinDigestKey = 'anshul_drive_cached_pin_digest';
 
   static Future<void> setAppPinUnlocked(bool unlocked) async {
     if (unlocked) {
@@ -23,6 +24,12 @@ class SecureSessionStorage {
     final val = await _storage.read(key: _appPinUnlockedKey);
     return val == 'true';
   }
+
+  static Future<void> saveCachedPinDigest(String digest) async {
+    await _storage.write(key: _cachedPinDigestKey, value: digest);
+  }
+
+  static Future<String?> getCachedPinDigest() => _storage.read(key: _cachedPinDigestKey);
 
   static Future<void> saveAdminSession({
     required String token,
